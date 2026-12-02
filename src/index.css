@@ -965,6 +965,23 @@
   filter: brightness(1.08) drop-shadow(0 0 10px rgba(52, 211, 153, 0.78)) drop-shadow(0 4px 8px rgba(0, 0, 0, 0.65));
 }
 
+@keyframes videotronTeamBackdropIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 0.88;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.videotron-team-backdrop {
+  transform-origin: bottom center;
+  animation: videotronTeamBackdropIn 0.9s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
 /* =====================================================================
    TERRACE OUTDOOR LED RUNNING TEXT (ANTAR TIANG TERAS KANTOR)
    ===================================================================== */
@@ -1370,7 +1387,8 @@
   .videotron-leader-photo-kepala,
   .videotron-leader-photo-kasubbag,
   .videotron-leader-halo-gold,
-  .videotron-leader-halo-emerald {
+  .videotron-leader-halo-emerald,
+  .videotron-team-backdrop {
     opacity: 1 !important;
     transform: none !important;
     filter: none !important;

@@ -184,67 +184,78 @@ export function LeftHolidayVideotron({
             </p>
           </div>
 
-          {/* Dual Crystal-Clear Official Cutout Portraits: Kepala Kantor & Kasubbag TU */}
-          <div className="relative z-10 flex-1 min-h-0 grid grid-cols-2 gap-1.5 px-2 pt-1 pb-1.5">
-            {/* Kepala Kantor: H. Maslan, S.Ag., M.Pd. */}
-            <div className="flex flex-col h-full min-h-0 overflow-hidden rounded-[4px]">
-              <div className="relative flex-1 min-h-0 w-full overflow-hidden flex items-end justify-center pt-0.5">
-                <img
-                  key={`${activeHoliday.id}-kepala`}
-                  src="/assets/images/kepala_kantor_cutout.png"
-                  alt={`${LEADERSHIP_PROFILES.kepalaKantor.name} — ${LEADERSHIP_PROFILES.kepalaKantor.role}`}
-                  referrerPolicy="no-referrer"
-                  className="videotron-leader-photo-kepala relative z-[1] w-full h-full object-contain object-bottom"
-                />
-                <span
-                  aria-hidden="true"
-                  className="videotron-leader-sweep-kepala pointer-events-none absolute inset-y-0 left-0 z-[2] w-[42%] bg-gradient-to-r from-transparent via-white/35 to-transparent"
-                />
-              </div>
-              <div className="shrink-0 rounded-[3px] bg-emerald-800/95 px-1 py-[3px] text-center shadow-sm">
-                <p
-                  style={{ fontSize: `${nameSize}px` }}
-                  className="font-extrabold text-amber-200 leading-tight truncate"
-                >
-                  {LEADERSHIP_PROFILES.kepalaKantor.shortName}
-                </p>
-                <p
-                  style={{ fontSize: `${roleSize}px` }}
-                  className="text-white font-semibold leading-tight truncate"
-                >
-                  {LEADERSHIP_PROFILES.kepalaKantor.role}
-                </p>
-              </div>
-            </div>
+          {/* Dual Crystal-Clear Official Cutout Portraits: Kepala Kantor & Kasubbag TU + Team Backdrop */}
+          <div className="relative z-10 flex-1 min-h-0 px-2 pt-0 pb-2.5 overflow-hidden">
+            {/* Attached Kemenag Team Group Portrait Behind Both Leaders */}
+            <img
+              key={`${activeHoliday.id}-team`}
+              src="/assets/aistudio/Potret_Tim_Kementerian_Agama_Indonesia__1__46253daf.png"
+              alt="Jajaran Pegawai Kantor Kementerian Agama Kabupaten Murung Raya"
+              referrerPolicy="no-referrer"
+              className="videotron-team-backdrop pointer-events-none absolute inset-x-1 -top-[35%] h-[132%] w-[calc(100%-0.5rem)] object-contain object-top z-0 select-none"
+            />
 
-            {/* Kasubbag TU: Hj. Nina Narly, S.Ag., M.H */}
-            <div className="flex flex-col h-full min-h-0 overflow-hidden rounded-[4px]">
-              <div className="relative flex-1 min-h-0 w-full overflow-hidden flex items-end justify-center pt-0.5">
-                <img
-                  key={`${activeHoliday.id}-kasubbag`}
-                  src="/assets/images/kasubbag_tu_cutout.png"
-                  alt={`${LEADERSHIP_PROFILES.kasubbagTu.name} — ${LEADERSHIP_PROFILES.kasubbagTu.role}`}
-                  referrerPolicy="no-referrer"
-                  className="videotron-leader-photo-kasubbag relative z-[1] w-full h-full object-contain object-bottom"
-                />
-                <span
-                  aria-hidden="true"
-                  className="videotron-leader-sweep-kasubbag pointer-events-none absolute inset-y-0 left-0 z-[2] w-[42%] bg-gradient-to-r from-transparent via-white/35 to-transparent"
-                />
+            <div className="relative z-10 h-full grid grid-cols-2 gap-1.5">
+              {/* Kepala Kantor: H. Maslan, S.Ag., M.Pd. */}
+              <div className="flex flex-col h-full min-h-0 overflow-hidden rounded-[4px]">
+                <div className="relative flex-1 min-h-0 w-full overflow-hidden flex items-end justify-center">
+                  <img
+                    key={`${activeHoliday.id}-kepala`}
+                    src="/assets/images/kepala_kantor_cutout.png"
+                    alt={`${LEADERSHIP_PROFILES.kepalaKantor.name} — ${LEADERSHIP_PROFILES.kepalaKantor.role}`}
+                    referrerPolicy="no-referrer"
+                    className="videotron-leader-photo-kepala relative z-[1] w-full h-full object-contain object-bottom"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="videotron-leader-sweep-kepala pointer-events-none absolute inset-y-0 left-0 z-[2] w-[42%] bg-gradient-to-r from-transparent via-white/35 to-transparent"
+                  />
+                </div>
+                <div className="shrink-0 rounded-[3px] bg-emerald-800/95 px-1 py-[3px] text-center shadow-sm">
+                  <p
+                    style={{ fontSize: `${nameSize}px` }}
+                    className="font-extrabold text-amber-200 leading-tight truncate"
+                  >
+                    {LEADERSHIP_PROFILES.kepalaKantor.shortName}
+                  </p>
+                  <p
+                    style={{ fontSize: `${roleSize}px` }}
+                    className="text-white font-semibold leading-tight truncate"
+                  >
+                    {LEADERSHIP_PROFILES.kepalaKantor.role}
+                  </p>
+                </div>
               </div>
-              <div className="shrink-0 rounded-[3px] bg-emerald-800/95 px-1 py-[3px] text-center shadow-sm">
-                <p
-                  style={{ fontSize: `${nameSize}px` }}
-                  className="font-extrabold text-emerald-100 leading-tight truncate"
-                >
-                  {LEADERSHIP_PROFILES.kasubbagTu.shortName}
-                </p>
-                <p
-                  style={{ fontSize: `${roleSize}px` }}
-                  className="text-white font-semibold leading-tight truncate"
-                >
-                  {LEADERSHIP_PROFILES.kasubbagTu.role}
-                </p>
+
+              {/* Kasubbag TU: Hj. Nina Narly, S.Ag., M.H */}
+              <div className="flex flex-col h-full min-h-0 overflow-hidden rounded-[4px]">
+                <div className="relative flex-1 min-h-0 w-full overflow-hidden flex items-end justify-center">
+                  <img
+                    key={`${activeHoliday.id}-kasubbag`}
+                    src="/assets/images/kasubbag_tu_cutout.png"
+                    alt={`${LEADERSHIP_PROFILES.kasubbagTu.name} — ${LEADERSHIP_PROFILES.kasubbagTu.role}`}
+                    referrerPolicy="no-referrer"
+                    className="videotron-leader-photo-kasubbag relative z-[1] w-full h-full object-contain object-bottom"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="videotron-leader-sweep-kasubbag pointer-events-none absolute inset-y-0 left-0 z-[2] w-[42%] bg-gradient-to-r from-transparent via-white/35 to-transparent"
+                  />
+                </div>
+                <div className="shrink-0 rounded-[3px] bg-emerald-800/95 px-1 py-[3px] text-center shadow-sm">
+                  <p
+                    style={{ fontSize: `${nameSize}px` }}
+                    className="font-extrabold text-emerald-100 leading-tight truncate"
+                  >
+                    {LEADERSHIP_PROFILES.kasubbagTu.shortName}
+                  </p>
+                  <p
+                    style={{ fontSize: `${roleSize}px` }}
+                    className="text-white font-semibold leading-tight truncate"
+                  >
+                    {LEADERSHIP_PROFILES.kasubbagTu.role}
+                  </p>
+                </div>
               </div>
             </div>
           </div>
