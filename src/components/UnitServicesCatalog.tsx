@@ -58,6 +58,8 @@ export function UnitServicesCatalog({
     isVerifiedKuaEmployee,
     myVerifiedEmployee,
     accountTier,
+    guestVisitor,
+    isOccasionalGuest,
     loginModalOpen,
     authLoading,
     openLoginModal,
@@ -115,20 +117,33 @@ export function UnitServicesCatalog({
       setApplicantName(myVerifiedEmployee.fullName);
     } else if (user?.displayName && !applicantName) {
       setApplicantName(user.displayName);
+    } else if (guestVisitor?.fullName && !applicantName) {
+      setApplicantName(guestVisitor.fullName);
+      if (guestVisitor.originOrUnit && !institution) {
+        setInstitution(guestVisitor.originOrUnit);
+      }
     }
-  }, [myVerifiedEmployee?.fullName, user?.displayName]);
+  }, [myVerifiedEmployee?.fullName, user?.displayName, guestVisitor?.fullName, guestVisitor?.originOrUnit]);
 
   useEffect(() => {
-    if (user && isEligibleUser && pendingApplySubId) {
+    const canOccasionalPublic =
+      !user && isOccasionalGuest && unit.id !== 'kepegawaian';
+    if (((user && isEligibleUser) || canOccasionalPublic) && pendingApplySubId) {
       setSelectedSubId(pendingApplySubId);
       setMobileExpandedId(pendingApplySubId);
       setCreatedTicket(null);
       setPanelMode('form');
       setPendingApplySubId(null);
-    } else if (!loginModalOpen && !authLoading && !isEligibleUser && pendingApplySubId) {
+    } else if (
+      !loginModalOpen &&
+      !authLoading &&
+      !isEligibleUser &&
+      !canOccasionalPublic &&
+      pendingApplySubId
+    ) {
       setPendingApplySubId(null);
     }
-  }, [user, isEligibleUser, pendingApplySubId, loginModalOpen, authLoading]);
+  }, [user, isEligibleUser, isOccasionalGuest, unit.id, pendingApplySubId, loginModalOpen, authLoading]);
 
   const query = filterText.trim().toLowerCase();
   const visibleServices = query
@@ -171,13 +186,15 @@ export function UnitServicesCatalog({
   const handleSubmit = async (e: React.FormEvent, sub: SubService) => {
     e.preventDefault();
 
-    if (!user || !isEligibleUser) {
+    const isRestrictedEmployeeService =
+      unit.id === 'kepegawaian' || sub.id === 'bi-tauliyah-wali-hakim';
+    const canSubmitAsGuest = !user && isOccasionalGuest && !isRestrictedEmployeeService;
+
+    if ((!user || !isEligibleUser) && !canSubmitAsGuest) {
       setPendingApplySubId(sub.id);
       openLoginModal(
-        unit.id === 'kepegawaian' || sub.id === 'bi-tauliyah-wali-hakim'
-          ? 'pegawai'
-          : 'google',
-        'Untuk mengajukan permohonan layanan PTSP, silakan login terlebih dahulu menggunakan Akun Masyarakat (Google/Email) atau Akun Pegawai (NIP).'
+        isRestrictedEmployeeService ? 'pegawai' : 'google',
+        'Untuk mengajukan permohonan layanan PTSP, silakan login menggunakan Akun Google/Email, Akun Pegawai (NIP), atau isi Buku Tamu Pengunjung Sesekali.'
       );
       return;
     }
@@ -202,8 +219,40 @@ export function UnitServicesCatalog({
       (a, b) => a.requirementIndex - b.requirementIndex
     );
 
-    const isEmployeeService =
-      unit.id === 'kepegawaian' || sub.id === 'bi-tauliyah-wali-hakim';
+    if (canSubmitAsGuest) {
+      const randSuffix = Math.floor(1000 + Math.random() * 9000);
+      const localTicketNo = `PTSP-TAMU-${new Date().getFullYear()}-${randSuffix}`;
+      const submittedAtLabel = new Date().toLocaleDateString('id-ID', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+      onTicketCreated({
+        ticketNo: localTicketNo,
+        unitTitle: unit.title,
+        serviceTitle: sub.title,
+        applicantName: applicantName.trim(),
+        phone: phone.trim(),
+        submittedAt: submittedAtLabel,
+        status: 'Diproses Verifikasi',
+      });
+      setCreatedTicket({
+        ticketNo: localTicketNo,
+        status: 'Menunggu Verifikasi (Tamu Sesekali)',
+        applicantName: applicantName.trim(),
+        serviceTitle: sub.title,
+        uploadedCount: attachmentList.length,
+        savedToCloud: false,
+      });
+      setPhone('');
+      setNotes('');
+      setAttachmentsByReq({});
+      return;
+    }
+
+    if (!user) return;
+
+    const isEmployeeService = isRestrictedEmployeeService;
 
     setSubmitting(true);
     try {
@@ -446,6 +495,8 @@ export function UnitServicesCatalog({
                       : `Tersimpan otomatis ke Akun (${
                           isNipSession ? `NIP ${user.email?.split('@')[0]}` : user.email
                         })`
+                    : isOccasionalGuest && guestVisitor
+                    ? `Mode Pengunjung Sesekali · Buku Tamu tercatat (${guestVisitor.fullName})`
                     : 'Login akun Masyarakat / Pegawai diperlukan untuk mengirim permohonan'}
                 </p>
               </div>
@@ -461,8 +512,18 @@ export function UnitServicesCatalog({
             {!user && (
               <div className="py-3 px-4 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                 <p className="text-slate-700 dark:text-slate-300">
-                  Masuk dengan <strong>Akun Google</strong> agar riwayat & notifikasi lonceng status
-                  tiket tersimpan permanen.
+                  {isOccasionalGuest ? (
+                    <>
+                      Anda sedang berada di mode <strong>Pengunjung Sesekali (Buku Tamu)</strong>.
+                      Masuk dengan <strong>Akun Google</strong> jika ingin melacak status tiket di
+                      cloud &amp; lonceng notifikasi.
+                    </>
+                  ) : (
+                    <>
+                      Masuk dengan <strong>Akun Google</strong> agar riwayat &amp; notifikasi lonceng
+                      status tiket tersimpan permanen.
+                    </>
+                  )}
                 </p>
                 <button
                   type="button"
@@ -704,13 +765,15 @@ export function UnitServicesCatalog({
               <button
                 type="button"
                 onClick={() => {
-                  if (!user || !isEligibleUser) {
+                  const isRestrictedEmployeeService =
+                    unit.id === 'kepegawaian' || sub.id === 'bi-tauliyah-wali-hakim';
+                  const canOccasionalPublic =
+                    !user && isOccasionalGuest && !isRestrictedEmployeeService;
+                  if ((!user || !isEligibleUser) && !canOccasionalPublic) {
                     setPendingApplySubId(sub.id);
                     openLoginModal(
-                      unit.id === 'kepegawaian' || sub.id === 'bi-tauliyah-wali-hakim'
-                        ? 'pegawai'
-                        : 'google',
-                      'Untuk mengajukan permohonan layanan PTSP, silakan login terlebih dahulu menggunakan Akun Masyarakat (Google/Email) atau Akun Pegawai (NIP).'
+                      isRestrictedEmployeeService ? 'pegawai' : 'google',
+                      'Untuk mengajukan permohonan layanan PTSP, silakan login dengan Akun Masyarakat (Google/Email), Akun Pegawai (NIP), atau isi Buku Tamu Pengunjung Sesekali.'
                     );
                     return;
                   }

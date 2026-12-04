@@ -247,7 +247,7 @@ export function Navbar({
   onToggleDark,
   onOpenSearch,
 }: NavbarProps) {
-  const { user, openLoginModal } = useAuthRole();
+  const { user, guestVisitor, openLoginModal } = useAuthRole();
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
@@ -440,7 +440,7 @@ export function Navbar({
             </div>
 
             {/* Login Button or Active Bell + Account Controls (Right of Theme Switch) */}
-            {!user ? (
+            {!user && !guestVisitor ? (
               <button
                 type="button"
                 onClick={() => openLoginModal('google')}
@@ -464,7 +464,7 @@ export function Navbar({
 
           {/* Mobile Controls */}
           <div className="flex lg:hidden items-center gap-1.5 sm:gap-2 shrink-0">
-            {!user ? (
+            {!user && !guestVisitor ? (
               <button
                 type="button"
                 onClick={() => openLoginModal('google')}

@@ -226,8 +226,8 @@
         },
         "operatorRole": {
           "type": "string",
-          "enum": ["pegawai", "operator_ptsp", "operator_seksi", "pimpinan"],
-          "description": "Peran akses operasional akun pegawai, operator, atau pimpinan TTE."
+          "enum": ["pegawai", "operator_ptsp", "operator_seksi", "admin_berita", "pimpinan"],
+          "description": "Peran akses operasional akun pegawai, operator, admin berita, atau pimpinan TTE."
         },
         "assignedUnitId": {
           "type": "string",
@@ -303,6 +303,20 @@
           "type": "string",
           "minLength": 2,
           "maxLength": 80
+        },
+        "satkerClassification": {
+          "type": "string",
+          "enum": [
+            "Umum",
+            "Sekretariat",
+            "Bimas Islam",
+            "Pendidikan Madrasah",
+            "Bimas Hindu",
+            "Bimas Kristen",
+            "Penyelenggara Zakat & Wakaf",
+            "Kepegawaian"
+          ],
+          "description": "Klasifikasi berita berdasarkan satuan kerja atau berita umum."
         },
         "section": {
           "type": "string",
@@ -1008,6 +1022,178 @@
         "submittedAtLabel",
         "createdAt"
       ]
+    },
+    "GuestbookEntry": {
+      "title": "GuestbookEntry",
+      "description": "Catatan buku tamu digital otomatis berdasarkan login public Google, pengunjung sesekali, dan pegawai.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "visitorType": {
+          "type": "string",
+          "enum": ["public_google", "public_tamu", "pegawai"]
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "nip": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "originOrUnit": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "purpose": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 220
+        },
+        "visitedDateKey": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 20
+        },
+        "visitedAtLabel": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "visitorType",
+        "userId",
+        "fullName",
+        "originOrUnit",
+        "purpose",
+        "visitedDateKey",
+        "visitedAtLabel",
+        "createdAt"
+      ]
+    },
+    "DatabaseBackup": {
+      "title": "DatabaseBackup",
+      "description": "Titik cadangan (restore point) database portal yang disimpan oleh Super Admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 150
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "createdAtLabel": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 60
+        },
+        "totalRecords": {
+          "type": "number"
+        },
+        "collectionCountsJson": {
+          "type": "string",
+          "maxLength": 5000
+        },
+        "payloadJson": {
+          "type": "string",
+          "maxLength": 900000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "createdBy",
+        "createdAtLabel",
+        "totalRecords",
+        "collectionCountsJson",
+        "payloadJson",
+        "createdAt"
+      ]
+    },
+    "PortalSystemSetting": {
+      "title": "PortalSystemSetting",
+      "description": "Pengaturan sistem portal dan buku tamu otomatis yang dikelola oleh Super Admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "autoGuestbookEnabled": {
+          "type": "boolean"
+        },
+        "allowOccasionalGuest": {
+          "type": "boolean"
+        },
+        "defaultViewAsEnabled": {
+          "type": "boolean"
+        },
+        "maintenanceNotice": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "autoGuestbookEnabled",
+        "allowOccasionalGuest",
+        "defaultViewAsEnabled",
+        "maintenanceNotice",
+        "updatedBy",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1054,6 +1240,18 @@
     "/skmResponses/{responseId}": {
       "schema": { "$ref": "#/entities/SkmResponse" },
       "description": "Respon Survei Kepuasan Masyarakat (SKM) oleh akun pengunjung Google terdaftar."
+    },
+    "/guestbookEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/GuestbookEntry" },
+      "description": "Catatan buku tamu digital otomatis untuk public Google, pengunjung sesekali, dan pegawai."
+    },
+    "/databaseBackups/{backupId}": {
+      "schema": { "$ref": "#/entities/DatabaseBackup" },
+      "description": "Cadangan snapshot database Firestore yang dikelola oleh Super Admin."
+    },
+    "/systemSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/PortalSystemSetting" },
+      "description": "Konfigurasi sistem portal dan buku tamu otomatis oleh Super Admin."
     }
   }
 }

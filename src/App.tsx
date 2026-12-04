@@ -21,6 +21,7 @@ import { AuthRoleProvider, useAuthRole } from '@/src/context/AuthRoleContext';
 import { LoginModal } from '@/src/components/LoginModal';
 import { SuperAdminModal } from '@/src/components/SuperAdminModal';
 import { OperatorModal } from '@/src/components/OperatorModal';
+import { SuperAdminViewAsBar } from '@/src/components/SuperAdminViewAsBar';
 import { InformasiUnitView } from '@/src/components/InformasiUnitView';
 import {
   ProfilView,
@@ -116,10 +117,14 @@ function AppContent() {
     isEligibleUser,
     authLoading,
     isAdmin,
+    isRealSuperAdmin,
+    isSimulatingRole,
     isOperatorPtsp,
     isOperatorSeksi,
+    isAdminBerita,
     isPimpinan,
     isMasyarakatLogin,
+    portalConfig,
     loginModalOpen,
     openLoginModal,
     adminConsoleTriggerCount,
@@ -347,12 +352,12 @@ function AppContent() {
   useEffect(() => {
     if (
       !isAdmin &&
-      (isOperatorPtsp || isOperatorSeksi || isPimpinan) &&
+      (isOperatorPtsp || isOperatorSeksi || isAdminBerita || isPimpinan) &&
       operatorConsoleTriggerCount > 0
     ) {
       handleOpenOperatorConsole();
     }
-  }, [isAdmin, isOperatorPtsp, isOperatorSeksi, isPimpinan, operatorConsoleTriggerCount]);
+  }, [isAdmin, isOperatorPtsp, isOperatorSeksi, isAdminBerita, isPimpinan, operatorConsoleTriggerCount]);
 
   useEffect(() => {
     if (isMasyarakatLogin) {
@@ -611,6 +616,24 @@ function AppContent() {
       )}
 
       <main className="flex-1">
+        {isRealSuperAdmin && (portalConfig.defaultViewAsEnabled || isSimulatingRole) && (
+          <div className="pt-14 sm:pt-16 lg:pt-[109px]">
+            <SuperAdminViewAsBar
+              onOpenRoleWorkspace={(target) => handleNavigate(target || 'layanan')}
+            />
+          </div>
+        )}
+        {portalConfig.maintenanceNotice.trim() && (
+          <div
+            className={`${
+              isRealSuperAdmin && (portalConfig.defaultViewAsEnabled || isSimulatingRole)
+                ? ''
+                : 'pt-14 sm:pt-16 lg:pt-[109px]'
+            } bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-800 px-4 py-2 text-center text-xs font-semibold text-amber-900 dark:text-amber-200`}
+          >
+            {portalConfig.maintenanceNotice}
+          </div>
+        )}
         {activeView === 'beranda' && (
           <BerandaView
             lang={lang}

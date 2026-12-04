@@ -33,7 +33,7 @@ import {
   type FirestoreSettings,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
-import type { NewsArticle } from '@/src/types';
+import type { NewsArticle, SatkerClassification } from '@/src/types';
 import type {
   InfoMetric,
   InfoOrgNode,
@@ -133,7 +133,12 @@ export type AccountTier = 'masyarakat' | 'pegawai' | 'admin';
 
 export type EmployeeUnitCategory = 'kankemenag' | 'kua_kecamatan' | 'madrasah';
 
-export type EmployeeOperatorRole = 'pegawai' | 'operator_ptsp' | 'operator_seksi' | 'pimpinan';
+export type EmployeeOperatorRole =
+  | 'pegawai'
+  | 'operator_ptsp'
+  | 'operator_seksi'
+  | 'admin_berita'
+  | 'pimpinan';
 
 export type OperatorUnitAssignment =
   | 'all'
@@ -598,7 +603,7 @@ export async function signInOperatorWithNip(
   password: string
 ): Promise<{
   user: User;
-  operatorRole: 'operator_ptsp' | 'operator_seksi' | 'pimpinan';
+  operatorRole: 'operator_ptsp' | 'operator_seksi' | 'admin_berita' | 'pimpinan';
   assignedUnitTitle?: string;
 }> {
   const email = nipToEmployeeEmail(nip);
@@ -620,7 +625,7 @@ export async function signInOperatorWithNip(
   if (!empSnap.exists()) {
     await signOut(auth);
     throw new Error(
-      'Akun NIP ini belum aktif sebagai Operator PTSP, Operator Seksi, atau Pimpinan. Hubungi Super Admin atau masuk melalui menu Login Pegawai (NIP).'
+      'Akun NIP ini belum aktif sebagai Operator PTSP, Admin Satker, Admin Berita, atau Pimpinan. Hubungi Super Admin atau masuk melalui menu Login Pegawai (NIP).'
     );
   }
 
@@ -635,10 +640,15 @@ export async function signInOperatorWithNip(
     );
   }
 
-  if (role !== 'operator_ptsp' && role !== 'operator_seksi' && role !== 'pimpinan') {
+  if (
+    role !== 'operator_ptsp' &&
+    role !== 'operator_seksi' &&
+    role !== 'admin_berita' &&
+    role !== 'pimpinan'
+  ) {
     await signOut(auth);
     throw new Error(
-      'NIP ini berstatus Pegawai biasa (bukan Operator PTSP / Operator Seksi / Pimpinan). Silakan masuk melalui tombol Login > Login Pegawai (NIP).'
+      'NIP ini berstatus Pegawai biasa (bukan Operator PTSP / Admin Satker / Admin Berita / Pimpinan). Silakan masuk melalui tombol Login > Login Pegawai (NIP).'
     );
   }
 
@@ -968,7 +978,14 @@ function mapEmployeeRequest(uid: string, data: Record<string, unknown>): Employe
 }
 
 function normalizeOperatorRole(raw: unknown): EmployeeOperatorRole {
-  if (raw === 'operator_ptsp' || raw === 'operator_seksi' || raw === 'pimpinan') return raw;
+  if (
+    raw === 'operator_ptsp' ||
+    raw === 'operator_seksi' ||
+    raw === 'admin_berita' ||
+    raw === 'pimpinan'
+  ) {
+    return raw;
+  }
   return 'pegawai';
 }
 
@@ -1190,6 +1207,8 @@ export async function approveEmployeeVerification(params: {
       ? 'Semua Layanan PTSP'
       : operatorRole === 'pimpinan'
       ? 'Pimpinan (Pengesahan TTE)'
+      : operatorRole === 'admin_berita'
+      ? 'Admin Berita (Publikasi & Satker)'
       : operatorRole === 'operator_seksi'
       ? clampStr(assignedUnitTitle || resolvedUnitId, 100)
       : 'Pegawai Kemenag Mura';
@@ -1305,6 +1324,8 @@ export async function updateVerifiedEmployeeDetails(params: {
       ? 'Semua Layanan PTSP'
       : operatorRole === 'pimpinan'
       ? 'Pimpinan (Pengesahan TTE)'
+      : operatorRole === 'admin_berita'
+      ? 'Admin Berita (Publikasi & Satker)'
       : operatorRole === 'operator_seksi'
       ? clampStr(assignedUnitTitle || resolvedUnitId, 100)
       : 'Pegawai Kemenag Mura';
@@ -1991,6 +2012,41 @@ export async function pimpinanEndorseTteTicket(params: {
 /* NEWS ARTICLES CRUD (SUPER ADMIN CMS)                                       */
 /* -------------------------------------------------------------------------- */
 
+export const SATKER_NEWS_CLASSIFICATIONS: SatkerClassification[] = [
+  'Umum',
+  'Sekretariat',
+  'Bimas Islam',
+  'Pendidikan Madrasah',
+  'Bimas Hindu',
+  'Bimas Kristen',
+  'Penyelenggara Zakat & Wakaf',
+  'Kepegawaian',
+];
+
+const SATKER_CLASSIFICATION_SET = new Set<string>(SATKER_NEWS_CLASSIFICATIONS);
+
+export function deriveSatkerClassification(
+  category: string,
+  explicit?: unknown
+): SatkerClassification {
+  if (typeof explicit === 'string' && SATKER_CLASSIFICATION_SET.has(explicit)) {
+    return explicit as SatkerClassification;
+  }
+  const lower = category.toLowerCase();
+  if (lower.includes('bimas islam') || lower.includes('kua') || lower.includes('nikah') || lower.includes('haji')) {
+    return 'Bimas Islam';
+  }
+  if (lower.includes('madrasah') || lower.includes('pendis') || lower.includes('pendidikan')) {
+    return 'Pendidikan Madrasah';
+  }
+  if (lower.includes('hindu')) return 'Bimas Hindu';
+  if (lower.includes('kristen')) return 'Bimas Kristen';
+  if (lower.includes('zakat') || lower.includes('wakaf')) return 'Penyelenggara Zakat & Wakaf';
+  if (lower.includes('kepegawaian') || lower.includes('asn')) return 'Kepegawaian';
+  if (lower.includes('sekretariat') || lower.includes('ptsp') || lower.includes('humas')) return 'Sekretariat';
+  return 'Umum';
+}
+
 function titleToSlug(title: string): string {
   return (
     title
@@ -2027,11 +2083,18 @@ export function subscribeNewsArticles(
             ? (data.reactions as Record<string, unknown>)
             : {};
 
+        const category = String(data.category ?? 'Kegiatan');
+        const satkerClassification = deriveSatkerClassification(
+          category,
+          data.satkerClassification
+        );
+
         return {
           id: String(data.id ?? d.id),
           slug: String(data.slug ?? d.id),
           title: String(data.title ?? ''),
-          category: String(data.category ?? 'Kegiatan'),
+          category,
+          satkerClassification,
           section,
           date: String(data.date ?? formatTodayLabel()),
           readTime: String(data.readTime ?? '3 menit baca'),
@@ -2072,6 +2135,7 @@ export async function saveNewsArticle(params: {
   id?: string;
   title: string;
   category: string;
+  satkerClassification?: SatkerClassification;
   section: NewsArticle['section'];
   date?: string;
   readTime?: string;
@@ -2086,6 +2150,7 @@ export async function saveNewsArticle(params: {
     id,
     title,
     category,
+    satkerClassification,
     section,
     date,
     readTime,
@@ -2098,6 +2163,7 @@ export async function saveNewsArticle(params: {
 
   const cleanTitle = clampStr(title, 220);
   const cleanCategory = clampStr(category, 80, 'Kegiatan');
+  const resolvedSatker = deriveSatkerClassification(cleanCategory, satkerClassification);
   const cleanExcerpt = clampStr(excerpt, 600);
   const cleanImage = clampStr(image, 500);
   const cleanContent = content.map((p) => p.trim()).filter(Boolean).slice(0, 40);
@@ -2131,6 +2197,7 @@ export async function saveNewsArticle(params: {
   };
 
   try {
+    await adminUser.getIdToken();
     const existingSnap = await getDoc(docRef);
     if (!existingSnap.exists()) {
       await setDoc(docRef, {
@@ -2138,6 +2205,7 @@ export async function saveNewsArticle(params: {
         slug: titleToSlug(cleanTitle),
         title: cleanTitle,
         category: cleanCategory,
+        satkerClassification: resolvedSatker,
         section,
         date: cleanDate,
         readTime: cleanReadTime,
@@ -2156,6 +2224,7 @@ export async function saveNewsArticle(params: {
         slug: titleToSlug(cleanTitle),
         title: cleanTitle,
         category: cleanCategory,
+        satkerClassification: resolvedSatker,
         section,
         date: cleanDate,
         readTime: cleanReadTime,
@@ -2184,6 +2253,7 @@ export async function deleteNewsArticle(params: {
   const docRef = doc(db, 'newsArticles', article.id);
 
   try {
+    await adminUser.getIdToken();
     if (!isBuiltIn) {
       await deleteDoc(docRef);
       return;
@@ -2196,6 +2266,10 @@ export async function deleteNewsArticle(params: {
         slug: clampStr(article.slug, 200, titleToSlug(article.title)),
         title: clampStr(article.title, 220),
         category: clampStr(article.category, 80, 'Kegiatan'),
+        satkerClassification: deriveSatkerClassification(
+          article.category,
+          article.satkerClassification
+        ),
         section: article.section,
         date: clampStr(article.date, 60, formatTodayLabel()),
         readTime: clampStr(article.readTime, 40, '3 menit baca'),
@@ -2236,9 +2310,12 @@ export function mergeNewsArticles(
   const staticIds = new Set(staticArticles.map((a) => a.id));
   const cloudById = new Map(cloudArticles.map((c) => [c.id, c]));
 
-  const customCloud = cloudArticles.filter(
-    (c) => !staticIds.has(c.id) && !c.isDeleted
-  );
+  const customCloud = cloudArticles
+    .filter((c) => !staticIds.has(c.id) && !c.isDeleted)
+    .map((c) => ({
+      ...c,
+      satkerClassification: deriveSatkerClassification(c.category, c.satkerClassification),
+    }));
 
   const mergedStatic: NewsArticle[] = [];
   for (const s of staticArticles) {
@@ -2250,6 +2327,10 @@ export function mergeNewsArticles(
         slug: override.slug,
         title: override.title,
         category: override.category,
+        satkerClassification: deriveSatkerClassification(
+          override.category,
+          override.satkerClassification || s.satkerClassification
+        ),
         section: override.section,
         date: override.date,
         readTime: override.readTime,
@@ -2260,7 +2341,10 @@ export function mergeNewsArticles(
         reactions: override.reactions || s.reactions,
       });
     } else {
-      mergedStatic.push(s);
+      mergedStatic.push({
+        ...s,
+        satkerClassification: deriveSatkerClassification(s.category, s.satkerClassification),
+      });
     }
   }
 
@@ -2995,6 +3079,601 @@ export function subscribeSkmResponses(
       handleFirestoreError(error, OperationType.LIST, path);
     }
   );
+}
+
+/* -------------------------------------------------------------------------- */
+/* BUKU TAMU OTOMATIS (PUBLIC GOOGLE, PUBLIC SESEKALI & PEGAWAI)             */
+/* -------------------------------------------------------------------------- */
+
+export type GuestbookVisitorType = 'public_google' | 'public_tamu' | 'pegawai';
+
+export interface GuestbookEntryRecord {
+  id: string;
+  visitorType: GuestbookVisitorType;
+  userId: string;
+  fullName: string;
+  email?: string;
+  nip?: string;
+  originOrUnit: string;
+  phone?: string;
+  purpose: string;
+  visitedDateKey: string;
+  visitedAtLabel: string;
+  createdAt?: Timestamp | null;
+}
+
+export function getLocalDateKey(date = new Date()): string {
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+export function formatTodayDateTimeLabel(date = new Date()): string {
+  const datePart = date.toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+  const timePart = date.toLocaleTimeString('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  return `${datePart} · ${timePart}`.slice(0, 60);
+}
+
+export async function recordGuestbookEntry(params: {
+  visitorType: GuestbookVisitorType;
+  userId: string;
+  fullName: string;
+  email?: string;
+  nip?: string;
+  originOrUnit: string;
+  phone?: string;
+  purpose: string;
+  deterministicDaily?: boolean;
+}): Promise<GuestbookEntryRecord> {
+  const {
+    visitorType,
+    userId,
+    fullName,
+    email,
+    nip,
+    originOrUnit,
+    phone,
+    purpose,
+    deterministicDaily = false,
+  } = params;
+
+  const safeUid = userId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 64) || `tamu_${Date.now()}`;
+  const visitedDateKey = getLocalDateKey();
+  const visitedAtLabel = formatTodayDateTimeLabel();
+
+  const id = deterministicDaily
+    ? `gb_${visitorType}_${safeUid.slice(0, 50)}_${visitedDateKey}`
+    : `gb_${visitorType}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+
+  const cleanName = clampStr(fullName, 120, 'Pengunjung Portal');
+  const cleanEmail = clampStr(email, 160);
+  const cleanNip = clampStr(nip, 30);
+  const cleanOrigin = clampStr(originOrUnit, 160, 'Masyarakat Umum');
+  const cleanPhone = clampStr(phone, 30);
+  const cleanPurpose = clampStr(purpose, 220, 'Akses Layanan Portal PTSP');
+
+  const payload: Record<string, unknown> = {
+    id,
+    visitorType,
+    userId: safeUid,
+    fullName: cleanName,
+    originOrUnit: cleanOrigin,
+    purpose: cleanPurpose,
+    visitedDateKey,
+    visitedAtLabel,
+    createdAt: serverTimestamp(),
+  };
+
+  if (cleanEmail) payload.email = cleanEmail;
+  if (cleanNip) payload.nip = cleanNip;
+  if (cleanPhone) payload.phone = cleanPhone;
+
+  const path = `guestbookEntries/${id}`;
+  try {
+    if (auth.currentUser && visitorType !== 'public_tamu') {
+      await auth.currentUser.getIdToken();
+    }
+    await setDoc(doc(db, 'guestbookEntries', id), payload);
+  } catch (error) {
+    // Non-admin repeat check-in for same daily deterministic doc ID is expected to skip quietly
+    if (!deterministicDaily) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+  }
+
+  return {
+    id,
+    visitorType,
+    userId: safeUid,
+    fullName: cleanName,
+    email: cleanEmail || undefined,
+    nip: cleanNip || undefined,
+    originOrUnit: cleanOrigin,
+    phone: cleanPhone || undefined,
+    purpose: cleanPurpose,
+    visitedDateKey,
+    visitedAtLabel,
+    createdAt: null,
+  };
+}
+
+export function subscribeGuestbookEntries(
+  user: User | null,
+  canReadAll: boolean,
+  onData: (rows: GuestbookEntryRecord[]) => void,
+  onError: (err: unknown) => void
+): () => void {
+  const path = 'guestbookEntries';
+  const colRef = collection(db, path);
+  if (!canReadAll && !user) {
+    onData([]);
+    return () => {};
+  }
+
+  const q = canReadAll
+    ? query(colRef, limit(250))
+    : query(colRef, where('userId', '==', user!.uid), limit(50));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const rows: GuestbookEntryRecord[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        const vtRaw = String(data.visitorType ?? 'public_tamu');
+        const visitorType: GuestbookVisitorType =
+          vtRaw === 'public_google' || vtRaw === 'pegawai' ? vtRaw : 'public_tamu';
+        return {
+          id: String(data.id ?? d.id),
+          visitorType,
+          userId: String(data.userId ?? ''),
+          fullName: String(data.fullName ?? ''),
+          email: data.email ? String(data.email) : undefined,
+          nip: data.nip ? String(data.nip) : undefined,
+          originOrUnit: String(data.originOrUnit ?? ''),
+          phone: data.phone ? String(data.phone) : undefined,
+          purpose: String(data.purpose ?? ''),
+          visitedDateKey: String(data.visitedDateKey ?? ''),
+          visitedAtLabel: String(data.visitedAtLabel ?? ''),
+          createdAt: (data.createdAt as Timestamp | null) ?? null,
+        };
+      });
+
+      rows.sort(
+        (a, b) =>
+          (b.createdAt?.toMillis?.() ?? Date.now()) -
+          (a.createdAt?.toMillis?.() ?? Date.now())
+      );
+      onData(rows);
+    },
+    (error) => {
+      onError(error);
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export async function deleteGuestbookEntry(entryId: string): Promise<void> {
+  const path = `guestbookEntries/${entryId}`;
+  try {
+    if (auth.currentUser) {
+      await auth.currentUser.getIdToken();
+    }
+    await deleteDoc(doc(db, 'guestbookEntries', entryId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* SYSTEM SETTINGS & DATABASE BACKUP / RESTORE (SUPER ADMIN)                  */
+/* -------------------------------------------------------------------------- */
+
+export interface PortalSystemConfigRecord {
+  id: 'portalConfig';
+  autoGuestbookEnabled: boolean;
+  allowOccasionalGuest: boolean;
+  defaultViewAsEnabled: boolean;
+  maintenanceNotice: string;
+  updatedBy: string;
+  updatedAt?: Timestamp | null;
+}
+
+export const DEFAULT_PORTAL_CONFIG: PortalSystemConfigRecord = {
+  id: 'portalConfig',
+  autoGuestbookEnabled: true,
+  allowOccasionalGuest: true,
+  defaultViewAsEnabled: true,
+  maintenanceNotice: '',
+  updatedBy: ADMIN_EMAIL,
+  updatedAt: null,
+};
+
+export function subscribePortalSystemConfig(
+  onData: (config: PortalSystemConfigRecord) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const docRef = doc(db, 'systemSettings', 'portalConfig');
+  return onSnapshot(
+    docRef,
+    (snap) => {
+      if (!snap.exists()) {
+        onData(DEFAULT_PORTAL_CONFIG);
+        return;
+      }
+      const data = snap.data();
+      onData({
+        id: 'portalConfig',
+        autoGuestbookEnabled:
+          typeof data.autoGuestbookEnabled === 'boolean' ? data.autoGuestbookEnabled : true,
+        allowOccasionalGuest:
+          typeof data.allowOccasionalGuest === 'boolean' ? data.allowOccasionalGuest : true,
+        defaultViewAsEnabled:
+          typeof data.defaultViewAsEnabled === 'boolean' ? data.defaultViewAsEnabled : true,
+        maintenanceNotice: String(data.maintenanceNotice ?? ''),
+        updatedBy: String(data.updatedBy ?? ADMIN_EMAIL),
+        updatedAt: (data.updatedAt as Timestamp | null) ?? null,
+      });
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export async function savePortalSystemConfig(params: {
+  adminUser: User;
+  autoGuestbookEnabled: boolean;
+  allowOccasionalGuest: boolean;
+  defaultViewAsEnabled: boolean;
+  maintenanceNotice: string;
+}): Promise<void> {
+  const {
+    adminUser,
+    autoGuestbookEnabled,
+    allowOccasionalGuest,
+    defaultViewAsEnabled,
+    maintenanceNotice,
+  } = params;
+  const path = 'systemSettings/portalConfig';
+  const adminEmail = clampStr(adminUser.email, 160, ADMIN_EMAIL);
+
+  try {
+    await adminUser.getIdToken();
+    await setDoc(doc(db, 'systemSettings', 'portalConfig'), {
+      id: 'portalConfig',
+      autoGuestbookEnabled: Boolean(autoGuestbookEnabled),
+      allowOccasionalGuest: Boolean(allowOccasionalGuest),
+      defaultViewAsEnabled: Boolean(defaultViewAsEnabled),
+      maintenanceNotice: clampStr(maintenanceNotice, 300),
+      updatedBy: adminEmail,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export const BACKUPABLE_COLLECTIONS = [
+  'users',
+  'verifiedEmployees',
+  'employeeRequests',
+  'ptspTickets',
+  'newsArticles',
+  'infoSectionData',
+  'guestbookEntries',
+  'publicComplaints',
+  'spanLaporSubmissions',
+  'skmResponses',
+  'downloadLogs',
+  'systemSettings',
+] as const;
+
+export type BackupableCollectionName = (typeof BACKUPABLE_COLLECTIONS)[number];
+
+export interface DatabaseBackupPayload {
+  version: number;
+  appName: string;
+  exportedAtIso: string;
+  exportedAtLabel: string;
+  exportedBy: string;
+  totalRecords: number;
+  counts: Record<string, number>;
+  collections: Record<string, Record<string, Record<string, unknown>>>;
+}
+
+export interface DatabaseBackupRecord {
+  id: string;
+  title: string;
+  createdBy: string;
+  createdAtLabel: string;
+  totalRecords: number;
+  collectionCounts: Record<string, number>;
+  payloadJson: string;
+  createdAt?: Timestamp | null;
+}
+
+function serializeFirestoreValue(val: unknown): unknown {
+  if (val instanceof Timestamp) {
+    return { __fsTimestamp: val.toMillis() };
+  }
+  if (Array.isArray(val)) {
+    return val.map((item) => serializeFirestoreValue(item));
+  }
+  if (val && typeof val === 'object') {
+    const obj = val as Record<string, unknown>;
+    if (typeof obj.toMillis === 'function') {
+      return { __fsTimestamp: Number((obj.toMillis as () => number)()) };
+    }
+    const out: Record<string, unknown> = {};
+    Object.entries(obj).forEach(([k, v]) => {
+      if (v !== undefined) {
+        out[k] = serializeFirestoreValue(v);
+      }
+    });
+    return out;
+  }
+  return val;
+}
+
+function deserializeFirestoreValue(val: unknown): unknown {
+  if (Array.isArray(val)) {
+    return val.map((item) => deserializeFirestoreValue(item));
+  }
+  if (val && typeof val === 'object') {
+    const obj = val as Record<string, unknown>;
+    if (
+      '__fsTimestamp' in obj &&
+      typeof obj.__fsTimestamp === 'number' &&
+      Object.keys(obj).length === 1
+    ) {
+      return Timestamp.fromMillis(obj.__fsTimestamp);
+    }
+    const out: Record<string, unknown> = {};
+    Object.entries(obj).forEach(([k, v]) => {
+      if (v !== undefined) {
+        out[k] = deserializeFirestoreValue(v);
+      }
+    });
+    return out;
+  }
+  return val;
+}
+
+export async function getDatabaseCollectionStats(): Promise<Record<BackupableCollectionName, number>> {
+  const counts = {} as Record<BackupableCollectionName, number>;
+  await Promise.all(
+    BACKUPABLE_COLLECTIONS.map(async (colName) => {
+      try {
+        const snap = await getDocs(query(collection(db, colName), limit(1000)));
+        counts[colName] = snap.size;
+      } catch {
+        counts[colName] = 0;
+      }
+    })
+  );
+  return counts;
+}
+
+export async function exportFullDatabaseBackup(
+  adminUser: User,
+  selectedCollections: readonly BackupableCollectionName[] = BACKUPABLE_COLLECTIONS
+): Promise<DatabaseBackupPayload> {
+  await adminUser.getIdToken();
+  const collectionsData: Record<string, Record<string, Record<string, unknown>>> = {};
+  const counts: Record<string, number> = {};
+  let totalRecords = 0;
+
+  for (const colName of selectedCollections) {
+    const snap = await getDocs(query(collection(db, colName), limit(1000)));
+    const docsMap: Record<string, Record<string, unknown>> = {};
+    snap.docs.forEach((d) => {
+      docsMap[d.id] = serializeFirestoreValue(d.data()) as Record<string, unknown>;
+    });
+    collectionsData[colName] = docsMap;
+    counts[colName] = snap.size;
+    totalRecords += snap.size;
+  }
+
+  return {
+    version: 1,
+    appName: 'Kemenag Murung Raya PTSP & Layanan Digital',
+    exportedAtIso: new Date().toISOString(),
+    exportedAtLabel: formatTodayDateTimeLabel(),
+    exportedBy: clampStr(adminUser.email, 160, ADMIN_EMAIL),
+    totalRecords,
+    counts,
+    collections: collectionsData,
+  };
+}
+
+export async function createCloudBackupSnapshot(params: {
+  adminUser: User;
+  title: string;
+}): Promise<DatabaseBackupRecord> {
+  const { adminUser, title } = params;
+  const payload = await exportFullDatabaseBackup(adminUser);
+  const payloadJson = JSON.stringify(payload);
+
+  if (payloadJson.length > 880000) {
+    throw new Error(
+      'Ukuran snapshot cloud melebihi batas dokumen 880 KB. Gunakan tombol "Unduh Cadangan JSON Lengkap" untuk menyimpan ke file lokal.'
+    );
+  }
+
+  const id = `bk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const cleanTitle = clampStr(
+    title,
+    150,
+    `Cadangan Otomatis · ${payload.exportedAtLabel}`
+  );
+  const createdBy = clampStr(adminUser.email, 160, ADMIN_EMAIL);
+  const collectionCountsJson = JSON.stringify(payload.counts);
+
+  try {
+    await setDoc(doc(db, 'databaseBackups', id), {
+      id,
+      title: cleanTitle,
+      createdBy,
+      createdAtLabel: payload.exportedAtLabel,
+      totalRecords: payload.totalRecords,
+      collectionCountsJson,
+      payloadJson,
+      createdAt: serverTimestamp(),
+    });
+    return {
+      id,
+      title: cleanTitle,
+      createdBy,
+      createdAtLabel: payload.exportedAtLabel,
+      totalRecords: payload.totalRecords,
+      collectionCounts: payload.counts,
+      payloadJson,
+      createdAt: null,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `databaseBackups/${id}`);
+  }
+}
+
+export function subscribeCloudBackups(
+  onData: (rows: DatabaseBackupRecord[]) => void,
+  onError: (err: unknown) => void
+): () => void {
+  const path = 'databaseBackups';
+  const q = query(collection(db, path), limit(30));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const rows: DatabaseBackupRecord[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        let parsedCounts: Record<string, number> = {};
+        try {
+          parsedCounts = JSON.parse(String(data.collectionCountsJson ?? '{}')) as Record<
+            string,
+            number
+          >;
+        } catch {
+          parsedCounts = {};
+        }
+        return {
+          id: String(data.id ?? d.id),
+          title: String(data.title ?? 'Snapshot Cadangan'),
+          createdBy: String(data.createdBy ?? ADMIN_EMAIL),
+          createdAtLabel: String(data.createdAtLabel ?? ''),
+          totalRecords: Number(data.totalRecords ?? 0),
+          collectionCounts: parsedCounts,
+          payloadJson: String(data.payloadJson ?? ''),
+          createdAt: (data.createdAt as Timestamp | null) ?? null,
+        };
+      });
+      rows.sort(
+        (a, b) =>
+          (b.createdAt?.toMillis?.() ?? Date.now()) -
+          (a.createdAt?.toMillis?.() ?? Date.now())
+      );
+      onData(rows);
+    },
+    (error) => {
+      onError(error);
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export async function deleteCloudBackupSnapshot(backupId: string): Promise<void> {
+  const path = `databaseBackups/${backupId}`;
+  try {
+    if (auth.currentUser) {
+      await auth.currentUser.getIdToken();
+    }
+    await deleteDoc(doc(db, 'databaseBackups', backupId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function restoreDatabaseFromBackup(params: {
+  adminUser: User;
+  backup: DatabaseBackupPayload;
+  mode: 'merge' | 'replace';
+  collectionsToRestore?: BackupableCollectionName[];
+}): Promise<{
+  restoredCounts: Record<string, number>;
+  totalRestored: number;
+  failedDocs: number;
+}> {
+  const { adminUser, backup, mode, collectionsToRestore } = params;
+  await adminUser.getIdToken();
+
+  if (!backup || typeof backup !== 'object' || !backup.collections) {
+    throw new Error('Format file cadangan JSON tidak valid.');
+  }
+
+  const targetCollections = collectionsToRestore && collectionsToRestore.length > 0
+    ? collectionsToRestore
+    : BACKUPABLE_COLLECTIONS.filter((c) => c in backup.collections);
+
+  const restoredCounts: Record<string, number> = {};
+  let totalRestored = 0;
+  let failedDocs = 0;
+
+  for (const colName of targetCollections) {
+    const colDocs = backup.collections[colName];
+    if (!colDocs || typeof colDocs !== 'object') continue;
+
+    if (mode === 'replace') {
+      const existingSnap = await getDocs(query(collection(db, colName), limit(1000)));
+      for (const existingDoc of existingSnap.docs) {
+        await deleteDoc(doc(db, colName, existingDoc.id)).catch(() => {});
+      }
+    }
+
+    let colRestored = 0;
+    for (const [docId, rawDoc] of Object.entries(colDocs)) {
+      if (!rawDoc || typeof rawDoc !== 'object' || !/^[a-zA-Z0-9_\-]+$/.test(docId)) {
+        failedDocs += 1;
+        continue;
+      }
+      try {
+        const rehydrated = deserializeFirestoreValue(rawDoc) as Record<string, unknown>;
+        await setDoc(doc(db, colName, docId), rehydrated);
+        colRestored += 1;
+        totalRestored += 1;
+      } catch {
+        failedDocs += 1;
+      }
+    }
+    restoredCounts[colName] = colRestored;
+  }
+
+  return { restoredCounts, totalRestored, failedDocs };
+}
+
+export async function purgeCollectionRecords(params: {
+  adminUser: User;
+  collectionName: BackupableCollectionName;
+  predicate?: (id: string, data: Record<string, unknown>) => boolean;
+}): Promise<number> {
+  const { adminUser, collectionName, predicate } = params;
+  await adminUser.getIdToken();
+  const snap = await getDocs(query(collection(db, collectionName), limit(1000)));
+  let deleted = 0;
+  for (const d of snap.docs) {
+    const data = d.data() as Record<string, unknown>;
+    if (!predicate || predicate(d.id, data)) {
+      await deleteDoc(doc(db, collectionName, d.id));
+      deleted += 1;
+    }
+  }
+  return deleted;
 }
 
 

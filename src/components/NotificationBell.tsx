@@ -33,14 +33,19 @@ export function HeaderAccountControls({
   const {
     user,
     isAdmin,
+    isSimulatingRole,
     isOperatorPtsp,
     isOperatorSeksi,
+    isAdminBerita,
     isPimpinan,
     assignedUnitTitle,
     isVerifiedEmployee,
     isVerifiedKuaEmployee,
     myVerifiedEmployee,
     isNipSession,
+    guestVisitor,
+    clearGuestVisitor,
+    openLoginModal,
     notifications,
     unreadCount,
     markNotificationRead,
@@ -76,6 +81,82 @@ export function HeaderAccountControls({
     };
   }, [bellOpen, accountOpen]);
 
+  if (!user && !guestVisitor) return null;
+
+  if (!user && guestVisitor) {
+    const guestShort = guestVisitor.fullName.split(' ').slice(0, 2).join(' ');
+    return (
+      <div ref={containerRef} className="relative flex items-center gap-2">
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => {
+              setAccountOpen((prev) => !prev);
+              setBellOpen(false);
+            }}
+            className={`inline-flex items-center gap-1.5 sm:gap-2 pl-2 pr-2 sm:pr-2.5 h-10 sm:h-9 rounded-full border text-xs font-bold transition-colors ${
+              isTransparentHeroHeader
+                ? 'bg-[#071226]/55 border-sky-300/25 text-white hover:bg-[#0b1d3d]/70'
+                : 'bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-800'
+            }`}
+          >
+            <span className="w-6 h-6 rounded-full bg-teal-600 text-white flex items-center justify-center shrink-0">
+              <UserCheck className="w-3.5 h-3.5" />
+            </span>
+            <span className="hidden xl:inline max-w-[115px] truncate">{guestShort}</span>
+            <span className="hidden sm:inline px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-teal-600 text-white">
+              Tamu PTSP
+            </span>
+            <ChevronDown className="w-3.5 h-3.5 opacity-75" />
+          </button>
+
+          {accountOpen && (
+            <div className="fixed right-3 top-16 w-[calc(100vw-1.5rem)] max-w-xs sm:absolute sm:right-0 sm:top-full sm:mt-2 sm:w-64 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden z-50">
+              <div className="p-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 space-y-1">
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-teal-700 dark:text-teal-400">
+                  Buku Tamu Layanan Sesekali
+                </p>
+                <p className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                  {guestVisitor.fullName}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {guestVisitor.originOrUnit}
+                </p>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2">
+                  Keperluan: {guestVisitor.purpose}
+                </p>
+              </div>
+              <div className="p-1.5 space-y-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAccountOpen(false);
+                    openLoginModal('google');
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-lg font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-slate-800 flex items-center gap-2"
+                >
+                  <UserCheck className="w-3.5 h-3.5" />
+                  <span>Masuk Akun Google / Email</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAccountOpen(false);
+                    clearGuestVisitor();
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-lg font-bold text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-2"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Akhiri Sesi Tamu</span>
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   if (!user) return null;
 
   const displayName =
@@ -88,16 +169,18 @@ export function HeaderAccountControls({
   const tierLabel = isAdmin
     ? 'Super Admin'
     : isPimpinan
-    ? 'Pimpinan'
+    ? 'Admin Pimpinan'
     : isOperatorPtsp
-    ? 'Operator PTSP'
+    ? 'Admin PTSP'
     : isOperatorSeksi
-    ? 'Operator Seksi'
+    ? 'Admin Satker'
+    : isAdminBerita
+    ? 'Admin Berita'
     : isVerifiedKuaEmployee
     ? 'Pegawai KUA'
     : isVerifiedEmployee
     ? 'Pegawai'
-    : 'Google';
+    : 'Public';
 
   const handleNotificationClick = (item: PortalNotification) => {
     markNotificationRead(item.signature);
@@ -293,13 +376,20 @@ export function HeaderAccountControls({
                   {myVerifiedEmployee.unitKerja}
                 </p>
               )}
-              {(isOperatorPtsp || isOperatorSeksi || isPimpinan) && (
+              {(isOperatorPtsp || isOperatorSeksi || isAdminBerita || isPimpinan) && (
                 <p className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 truncate">
                   {isPimpinan
-                    ? 'Peran: Pimpinan (Pengesahan TTE)'
+                    ? 'Peran: Admin Pimpinan (Monitoring & TTE)'
                     : isOperatorPtsp
-                    ? 'Peran: Operator PTSP (Semua Unit)'
-                    : `Peran: Operator ${assignedUnitTitle || 'Seksi'}`}
+                    ? 'Peran: Admin Layanan PTSP'
+                    : isAdminBerita
+                    ? 'Peran: Admin Berita (Satker & Umum)'
+                    : `Peran: Admin Satker ${assignedUnitTitle || ''}`}
+                </p>
+              )}
+              {isSimulatingRole && (
+                <p className="text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                  Mode Lihat Sebagai aktif (Uji Coba Super Admin)
                 </p>
               )}
             </div>
@@ -314,7 +404,7 @@ export function HeaderAccountControls({
                 className="w-full text-left px-3 py-2 rounded-lg font-semibold text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-slate-800 flex items-center gap-2"
               >
                 <FileClock className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-                <span>Riwayat Layanan & Berkas</span>
+                <span>Riwayat Layanan &amp; Berkas</span>
               </button>
 
               {isAdmin && (
@@ -336,7 +426,7 @@ export function HeaderAccountControls({
                 </button>
               )}
 
-              {!isAdmin && (isOperatorPtsp || isOperatorSeksi || isPimpinan) && (
+              {!isAdmin && (isOperatorPtsp || isOperatorSeksi || isAdminBerita || isPimpinan) && (
                 <button
                   type="button"
                   onClick={() => {
@@ -347,7 +437,13 @@ export function HeaderAccountControls({
                 >
                   <span className="flex items-center gap-2">
                     <BadgeCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                    <span>{isPimpinan ? 'Konsol TTE Pimpinan' : 'Konsol Operator'}</span>
+                    <span>
+                      {isPimpinan
+                        ? 'Konsol Monitoring & TTE'
+                        : isAdminBerita
+                        ? 'Konsol Admin Berita'
+                        : 'Konsol Admin Layanan'}
+                    </span>
                   </span>
                   <span className="text-[9px] font-mono-tabular px-1.5 py-0.5 rounded bg-teal-200/80 dark:bg-teal-900/60">
                     Ctrl+Alt+Z

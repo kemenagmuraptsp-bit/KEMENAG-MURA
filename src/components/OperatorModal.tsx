@@ -219,7 +219,7 @@ export function OperatorModal() {
                 </span>
               </div>
               <h2 id="operator-modal-title" className="text-sm font-extrabold text-white truncate">
-                Login Operator PTSP, Seksi &amp; Pimpinan
+                Login Admin PTSP, Satker, Berita &amp; Pimpinan
               </h2>
             </div>
           </div>
@@ -236,15 +236,15 @@ export function OperatorModal() {
         {/* Body */}
         <div className="p-5 sm:p-6 overflow-y-auto space-y-4">
           <div className="rounded-xl border border-teal-500/30 bg-teal-500/10 p-3.5 text-xs text-teal-100 space-y-1.5 leading-relaxed">
-            <p className="font-bold text-teal-300">Konsol Operator PTSP, Seksi &amp; Pimpinan</p>
+            <p className="font-bold text-teal-300">Konsol Admin Layanan, Satker, Berita &amp; Pimpinan</p>
             <p className="text-[11px] text-slate-300">
               Masuk menggunakan <strong>NIP &amp; Password</strong> yang telah didaftarkan oleh{' '}
-              <strong>Super Admin</strong> untuk memproses antrean tiket atau pengesahan TTE
-              sesuai peran Anda.
+              <strong>Super Admin</strong> untuk verifikasi/disposisi PTSP, pemrosesan Satker,
+              publikasi berita Satker &amp; Umum, atau validasi TTE Pimpinan.
             </p>
             {user && (
               <p className="text-[11px] text-teal-200 pt-1">
-                Sesi saat ini ({user.email}) akan otomatis dialihkan setelah login Operator berhasil.
+                Sesi saat ini ({user.email}) akan otomatis dialihkan setelah login berhasil.
               </p>
             )}
           </div>

@@ -2,15 +2,17 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   BadgeCheck,
+  BarChart3,
+  BookOpenCheck,
   CheckCircle2,
   CheckSquare,
   Clock,
+  Database,
   Download,
   Edit3,
   Eye,
   FileCheck2,
   FileSpreadsheet,
-  Image as ImageIcon,
   KeyRound,
   Lock,
   LogIn,
@@ -18,7 +20,6 @@ import {
   Newspaper,
   Paperclip,
   Phone,
-  PlusCircle,
   Printer,
   RotateCcw,
   Search,
@@ -39,24 +40,22 @@ import {
 import { useAuthRole } from '@/src/context/AuthRoleContext';
 import {
   KUA_BRANCHES,
-  NEWS_ARTICLES,
-  OFFICIAL_NEWS_IMAGE_PRESETS,
   PTSP_UNIT_OPTIONS,
   SERVICE_UNITS,
 } from '@/src/data/kemenagData';
-import type { NewsArticle } from '@/src/types';
-import { SafeImage } from '@/src/components/SafeImage';
 import { TicketAttachmentPreviewModal } from '@/src/components/RequirementUploadSection';
 import { OfficialTteDocumentModal } from '@/src/components/OfficialTteDocumentModal';
 import { isSafeAttachmentDataUrl, sanitizeDownloadFileName } from '@/src/utils/security';
 import { InformasiManagerPanel } from '@/src/components/InformasiManagerPanel';
+import { NewsManagerPanel } from '@/src/components/NewsManagerPanel';
+import { GuestbookConsolePanel } from '@/src/components/GuestbookConsolePanel';
+import { DatabaseBackupPanel } from '@/src/components/DatabaseBackupPanel';
 import {
   formatAttachmentBytes,
   generateSuggestedTteDocNumber,
 } from '@/src/utils/serviceDocumentTemplates';
 import {
   approveEmployeeVerification,
-  deleteNewsArticle,
   deleteVerifiedEmployeeAccount,
   fetchTicketAttachments,
   mapFirebaseAuthError,
@@ -64,21 +63,25 @@ import {
   provisionEmployeeAccountByAdmin,
   ptspVerifyAndDispatchTicket,
   rejectEmployeeVerification,
-  restoreBuiltInNewsArticle,
   sanitizeNipDigits,
-  saveNewsArticle,
   seksiInspectAndSendTteTicket,
   submitEmployeeVerificationRequest,
   subscribeAllEmployeeRequests,
   subscribeAllGoogleUsers,
   subscribeAllVerifiedEmployees,
   subscribePtspTickets,
+  subscribePublicComplaints,
+  subscribeSkmResponses,
+  subscribeSpanLaporSubmissions,
   toggleVerifiedEmployeeStatus,
   updateCloudTicketStatus,
   updateVerifiedEmployeeCategory,
   updateVerifiedEmployeeDetails,
   type CloudPtspTicketAttachment,
   type CloudPtspTicketRecord,
+  type CloudPublicComplaintRecord,
+  type CloudSkmResponseRecord,
+  type CloudSpanLaporRecord,
   type EmployeeOperatorRole,
   type EmployeeRequestRecord,
   type EmployeeUnitCategory,
@@ -100,27 +103,9 @@ const OPERATOR_ROLE_LABELS: Record<EmployeeOperatorRole, string> = {
   pegawai: 'Pegawai Biasa',
   operator_ptsp: 'Operator PTSP',
   operator_seksi: 'Operator Seksi',
+  admin_berita: 'Admin Berita (Publikasi Satker & Umum)',
   pimpinan: 'Pimpinan (Pengesahan TTE)',
 };
-
-const NEWS_CATEGORIES = [
-  'Kegiatan',
-  'Sekretariat',
-  'Bimas Islam',
-  'Pendidikan Madrasah',
-  'Bimas Hindu',
-  'Bimas Kristen',
-  'Penyelenggara Zakat & Wakaf',
-  'Penyelenggara Hindu',
-  'Nasional',
-] as const;
-
-const NEWS_SECTIONS: { value: NewsArticle['section']; label: string }[] = [
-  { value: 'hari-ini', label: 'Berita Hari Ini (Utama)' },
-  { value: 'kegiatan', label: 'Kegiatan Kantor & Daerah' },
-  { value: 'nasional', label: 'Nasional' },
-  { value: 'terpopuler', label: 'Terpopuler' },
-];
 
 function getTodayIndonesianDate(): string {
   return new Date().toLocaleDateString('id-ID', {
@@ -230,7 +215,11 @@ export function AccountAccessBanner({
     isAdmin,
     isOperatorPtsp,
     isOperatorSeksi,
+    isAdminBerita,
     isPimpinan,
+    isSimulatingRole,
+    guestVisitor,
+    isOccasionalGuest,
     assignedUnitTitle,
     myVerifiedEmployee,
     isVerifiedEmployee,
@@ -238,9 +227,11 @@ export function AccountAccessBanner({
     openLoginModal,
     signOut,
     clearAuthError,
+    resetViewAs,
   } = useAuthRole();
 
-  const isAnyOperator = !isAdmin && (isOperatorPtsp || isOperatorSeksi || isPimpinan);
+  const isAnyOperator =
+    !isAdmin && (isOperatorPtsp || isOperatorSeksi || isAdminBerita || isPimpinan);
 
   return (
     <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/90 p-5 space-y-3 shadow-2xs">
@@ -254,7 +245,7 @@ export function AccountAccessBanner({
                 ? 'bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-300'
                 : isVerifiedEmployee
                 ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300'
-                : user
+                : user || isOccasionalGuest
                 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
                 : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
             }`}
@@ -265,7 +256,7 @@ export function AccountAccessBanner({
               <UserCog className="w-5 h-5" />
             ) : isVerifiedEmployee ? (
               <BadgeCheck className="w-5 h-5" />
-            ) : user ? (
+            ) : user || isOccasionalGuest ? (
               <UserCheck className="w-5 h-5" />
             ) : (
               <Users className="w-5 h-5" />
@@ -280,11 +271,13 @@ export function AccountAccessBanner({
                   : isAdmin
                   ? 'Mode Super Admin Portal Kemenag Mura'
                   : isPimpinan
-                  ? 'Mode Pimpinan — Pengesahan TTE Layanan'
+                  ? 'Mode Admin Pimpinan — Monitoring Layanan & Validasi TTE'
                   : isOperatorPtsp
-                  ? 'Mode Operator PTSP (Seluruh Bidang Layanan)'
+                  ? 'Mode Admin Layanan PTSP (Verifikasi & Disposisi Berjenjang)'
                   : isOperatorSeksi
-                  ? `Mode Operator Seksi — ${assignedUnitTitle || 'Unit Teknis'}`
+                  ? `Mode Admin Satker — ${assignedUnitTitle || 'Unit Teknis'}`
+                  : isAdminBerita
+                  ? 'Mode Admin Berita — Publikasi Satker & Umum'
                   : isVerifiedKuaEmployee
                   ? 'Pegawai KUA Kecamatan Terverifikasi'
                   : isVerifiedEmployee
@@ -292,10 +285,17 @@ export function AccountAccessBanner({
                   : user && isNipSession
                   ? 'Akun NIP Terhubung — Menunggu Verifikasi Super Admin'
                   : user
-                  ? 'Akun Google Terhubung (Masyarakat)'
+                  ? 'Akun Google Terhubung (User Public)'
+                  : isOccasionalGuest && guestVisitor
+                  ? `User Public Sesekali · ${guestVisitor.fullName}`
                   : 'Akses Layanan PTSP (Login Diperlukan)'}
               </span>
-              {myVerifiedEmployee?.status === 'active' && !isAdmin && (
+              {isSimulatingRole && (
+                <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300">
+                  Simulasi Lihat Sebagai
+                </span>
+              )}
+              {myVerifiedEmployee?.status === 'active' && !isAdmin && !isSimulatingRole && (
                 <span className="text-[11px] font-mono-tabular font-semibold px-2 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300">
                   NIP {myVerifiedEmployee.nip}
                 </span>
@@ -306,37 +306,44 @@ export function AccountAccessBanner({
               {isAdmin ? (
                 <>
                   Login sebagai <strong className="font-semibold">{user?.email}</strong>. Anda
-                  memiliki kewenangan penuh <strong>Super Admin</strong> untuk menambah, mengedit,
-                  dan menghapus <strong>data berita</strong>, mengelola akun{' '}
-                  <strong>Operator PTSP, Seksi &amp; Pimpinan</strong>, memverifikasi pegawai,
-                  serta memproses tiket PTSP.
+                  memiliki kewenangan penuh <strong>Super Admin</strong> untuk mengelola berita,
+                  akun admin peran di bawahnya, <strong>Buku Tamu</strong>, fitur uji coba{' '}
+                  <strong>Lihat Sebagai</strong>, serta <strong>Cadangan &amp; Pemulihan Database</strong>.
                 </>
               ) : isPimpinan ? (
                 <>
                   <strong className="font-semibold">
                     {myVerifiedEmployee?.fullName || user?.displayName}
                   </strong>{' '}
-                  ({myVerifiedEmployee?.jabatan} · {myVerifiedEmployee?.unitKerja}). Anda bertugas
-                  sebagai <strong>Pimpinan</strong> untuk meninjau dan mengesahkan dokumen{' '}
-                  <strong>TTE</strong> layanan PTSP.
+                  ({myVerifiedEmployee?.jabatan || 'Pimpinan'} ·{' '}
+                  {myVerifiedEmployee?.unitKerja || 'Kankemenag Murung Raya'}). Anda bertugas
+                  melakukan <strong>Monitoring Hasil Layanan &amp; SKM</strong> serta{' '}
+                  <strong>Validasi TTE</strong>.
                 </>
               ) : isOperatorPtsp ? (
                 <>
                   <strong className="font-semibold">
                     {myVerifiedEmployee?.fullName || user?.displayName}
                   </strong>{' '}
-                  ({myVerifiedEmployee?.unitKerja}). Anda bertugas sebagai{' '}
-                  <strong>Operator PTSP</strong> dengan akses memproses seluruh tiket layanan
-                  masuk dan menu kepegawaian.
+                  ({myVerifiedEmployee?.unitKerja || 'Loket PTSP'}). Setiap layanan masuk diverifikasi
+                  terlebih dahulu kelengkapannya, lalu diteruskan ke <strong>Admin Satker</strong>{' '}
+                  secara berjenjang.
                 </>
               ) : isOperatorSeksi ? (
                 <>
                   <strong className="font-semibold">
                     {myVerifiedEmployee?.fullName || user?.displayName}
                   </strong>{' '}
-                  ({myVerifiedEmployee?.unitKerja}). Anda bertugas sebagai{' '}
-                  <strong>Operator Seksi ({assignedUnitTitle})</strong> untuk menindaklanjuti
-                  tiket layanan bidang terkait.
+                  ({myVerifiedEmployee?.unitKerja || assignedUnitTitle}). Anda memproses layanan
+                  masuk dan data informasi untuk bidang <strong>{assignedUnitTitle}</strong>.
+                </>
+              ) : isAdminBerita ? (
+                <>
+                  <strong className="font-semibold">
+                    {myVerifiedEmployee?.fullName || user?.displayName}
+                  </strong>{' '}
+                  ({myVerifiedEmployee?.unitKerja || 'Humas & Publikasi'}). Anda bertugas mengelola
+                  seluruh berita portal dan klasifikasi berita sesuai Satker maupun berita Umum.
                 </>
               ) : isVerifiedKuaEmployee ? (
                 <>
@@ -345,33 +352,39 @@ export function AccountAccessBanner({
                   </strong>{' '}
                   ({myVerifiedEmployee?.unitKerja}). Akses ke menu <strong>F. KEPEGAWAIAN</strong>{' '}
                   dan layanan khusus KUA Kecamatan (<strong>Tauliyah Wali Hakim</strong>) terbuka,
-                  dan lonceng notifikasi aktif.
+                  dan buku tamu harian tercatat otomatis.
                 </>
               ) : isVerifiedEmployee ? (
                 <>
                   <strong className="font-semibold">
                     {myVerifiedEmployee?.fullName || user?.displayName}
                   </strong>{' '}
-                  ({myVerifiedEmployee?.unitKerja}). Akses menu <strong>F. KEPEGAWAIAN</strong>{' '}
-                  terbuka, riwayat tiket, dan lonceng notifikasi aktif di akun Anda.
+                  ({myVerifiedEmployee?.unitKerja}). Akses menu <strong>F. KEPEGAWAIAN</strong> dan
+                  layanan umum terbuka, serta kehadiran buku tamu tercatat otomatis.
                 </>
               ) : user && isNipSession ? (
                 <>
                   Terhubung dengan <strong className="font-semibold">NIP {user.email?.split('@')[0]}</strong>{' '}
-                  ({user.displayName || 'Pegawai'}). Riwayat layanan A–E dan lonceng notifikasi
-                  aktif; akses Kepegawaian menunggu persetujuan Super Admin.
+                  ({user.displayName || 'Pegawai'}). Riwayat layanan A–E aktif; akses Kepegawaian
+                  menunggu persetujuan Super Admin.
                 </>
               ) : user ? (
                 <>
                   Masuk sebagai <strong className="font-semibold">{user.displayName || user.email}</strong>{' '}
-                  ({user.email}). Riwayat pengajuan PTSP (Bidang A–E) tersimpan otomatis dan
-                  lonceng notifikasi pesan terbaru aktif.
+                  ({user.email}). Pengajuan layanan umum (Bidang A–E) dan catatan buku tamu harian
+                  tersinkron otomatis.
+                </>
+              ) : isOccasionalGuest && guestVisitor ? (
+                <>
+                  Buku tamu tercatat sebagai <strong>{guestVisitor.fullName}</strong> (
+                  {guestVisitor.purpose}). Anda dapat mengakses katalog serta mengajukan layanan
+                  umum (Bidang A–E) pada sesi ini.
                 </>
               ) : (
                 <>
-                  Silakan masuk menggunakan <strong>Akun Google / Masyarakat</strong> untuk layanan
-                  publik Bidang A–E serta pelacakan tiket &amp; notifikasi, atau{' '}
-                  <strong>Login Pegawai (NIP &amp; Password)</strong> untuk mengakses menu{' '}
+                  Silakan masuk menggunakan <strong>Akun Google / Masyarakat</strong> atau isi{' '}
+                  <strong>Buku Tamu Pengunjung Sesekali</strong> untuk layanan publik Bidang A–E,
+                  atau <strong>Login Pegawai (NIP)</strong> untuk mengakses menu{' '}
                   <strong>Kepegawaian</strong>.
                 </>
               )}
@@ -380,6 +393,17 @@ export function AccountAccessBanner({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {isSimulatingRole && (
+            <button
+              type="button"
+              onClick={resetViewAs}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Kembali ke Super Admin</span>
+            </button>
+          )}
+
           {isAdmin && (
             <button
               type="button"
@@ -394,7 +418,7 @@ export function AccountAccessBanner({
               <span>
                 {showAdminPanel
                   ? 'Tutup Konsol Super Admin'
-                  : 'Konsol Super Admin (Berita & Operator)'}
+                  : 'Konsol Super Admin (Berita, Peran & Database)'}
               </span>
             </button>
           )}
@@ -414,12 +438,16 @@ export function AccountAccessBanner({
                 {showOperatorPanel
                   ? isPimpinan
                     ? 'Tutup Konsol Pimpinan'
-                    : 'Tutup Konsol Operator'
+                    : isAdminBerita
+                    ? 'Tutup Konsol Berita'
+                    : 'Tutup Konsol Admin'
                   : isPimpinan
-                  ? 'Konsol TTE Pimpinan'
+                  ? 'Konsol Monitoring & TTE Pimpinan'
                   : isOperatorPtsp
-                  ? 'Konsol Operator PTSP'
-                  : 'Konsol Operator Seksi'}
+                  ? 'Konsol Admin Layanan PTSP'
+                  : isAdminBerita
+                  ? 'Konsol Admin Berita'
+                  : 'Konsol Admin Satker'}
               </span>
             </button>
           )}
@@ -433,7 +461,7 @@ export function AccountAccessBanner({
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-bold transition-colors"
               >
                 <LogIn className="w-3.5 h-3.5" />
-                <span>Login Akun Google</span>
+                <span>{isOccasionalGuest ? 'Login Google / Tamu' : 'Login Public / Tamu'}</span>
               </button>
               <button
                 type="button"
@@ -478,13 +506,19 @@ export function OperatorTicketConsole() {
     isAdmin,
     isOperatorPtsp,
     isOperatorSeksi,
+    isAdminBerita,
     isPimpinan,
     assignedUnitId,
     assignedUnitTitle,
     myVerifiedEmployee,
   } = useAuthRole();
-  const [consoleMode, setConsoleMode] = useState<'tickets' | 'informasi'>('tickets');
+  const [consoleMode, setConsoleMode] = useState<
+    'monitoring' | 'tickets' | 'guestbook' | 'informasi'
+  >(isPimpinan ? 'monitoring' : 'tickets');
   const [tickets, setTickets] = useState<CloudPtspTicketRecord[]>([]);
+  const [monitoringComplaints, setMonitoringComplaints] = useState<CloudPublicComplaintRecord[]>([]);
+  const [monitoringSpanReports, setMonitoringSpanReports] = useState<CloudSpanLaporRecord[]>([]);
+  const [monitoringSkmRows, setMonitoringSkmRows] = useState<CloudSkmResponseRecord[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('semua');
   const [activeTicket, setActiveTicket] = useState<CloudPtspTicketRecord | null>(null);
@@ -509,7 +543,17 @@ export function OperatorTicketConsole() {
   const [tteDocNumberInput, setTteDocNumberInput] = useState('');
 
   useEffect(() => {
-    if (!user || isAdmin || (!isOperatorPtsp && !isOperatorSeksi && !isPimpinan)) return;
+    if (isPimpinan) {
+      setConsoleMode('monitoring');
+    } else {
+      setConsoleMode('tickets');
+    }
+  }, [isPimpinan, isOperatorPtsp, isOperatorSeksi, isAdminBerita]);
+
+  useEffect(() => {
+    if (!user || isAdmin || isAdminBerita || (!isOperatorPtsp && !isOperatorSeksi && !isPimpinan)) {
+      return;
+    }
     setListErrorMsg('');
     const scope: TicketSubscriptionScope =
       isOperatorPtsp || isPimpinan ? { mode: 'all' } : { mode: 'unit', unitId: assignedUnitId };
@@ -522,7 +566,24 @@ export function OperatorTicketConsole() {
       }
     );
     return () => unsub();
-  }, [user, isAdmin, isOperatorPtsp, isOperatorSeksi, isPimpinan, assignedUnitId]);
+  }, [user, isAdmin, isAdminBerita, isOperatorPtsp, isOperatorSeksi, isPimpinan, assignedUnitId]);
+
+  useEffect(() => {
+    if (!user || isAdmin || !isPimpinan) {
+      setMonitoringComplaints([]);
+      setMonitoringSpanReports([]);
+      setMonitoringSkmRows([]);
+      return;
+    }
+    const u1 = subscribePublicComplaints(user, true, setMonitoringComplaints, () => {});
+    const u2 = subscribeSpanLaporSubmissions(user, true, setMonitoringSpanReports, () => {});
+    const u3 = subscribeSkmResponses(user, true, setMonitoringSkmRows, () => {});
+    return () => {
+      u1();
+      u2();
+      u3();
+    };
+  }, [user, isAdmin, isPimpinan]);
 
   useEffect(() => {
     if (!activeTicket) {
@@ -599,7 +660,13 @@ export function OperatorTicketConsole() {
     });
   }, [tickets, searchQuery, statusFilter, isOperatorPtsp, isOperatorSeksi, isPimpinan]);
 
-  if (!user || isAdmin || (!isOperatorPtsp && !isOperatorSeksi && !isPimpinan)) return null;
+  if (!user || isAdmin || (!isOperatorPtsp && !isOperatorSeksi && !isAdminBerita && !isPimpinan)) {
+    return null;
+  }
+
+  if (isAdminBerita && !isOperatorPtsp && !isOperatorSeksi && !isPimpinan) {
+    return <NewsManagerPanel />;
+  }
 
   const openInspectModal = (ticket: CloudPtspTicketRecord) => {
     const reqs = resolveTicketRequirements(ticket);
@@ -856,7 +923,89 @@ export function OperatorTicketConsole() {
         </div>
       </div>
 
-      {/* Role-scoped Console Switcher for Operator Seksi: Tiket Disposisi vs Menu Informasi & Excel */}
+      {/* Role-scoped Console Switcher */}
+      {isPimpinan && (
+        <div className="px-5 sm:px-6 py-3 border-b border-slate-200 dark:border-slate-800 bg-emerald-50/70 dark:bg-emerald-950/30 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setConsoleMode('monitoring')}
+              className={`menu-expand-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold ${
+                consoleMode === 'monitoring'
+                  ? 'bg-emerald-700 text-white shadow-xs'
+                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-emerald-500'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              <span className="menu-expand-label">Monitoring Hasil Layanan &amp; SKM</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setConsoleMode('tickets')}
+              className={`menu-expand-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold ${
+                consoleMode === 'tickets'
+                  ? 'bg-emerald-700 text-white shadow-xs'
+                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-emerald-500'
+              }`}
+            >
+              <FileCheck2 className="w-3.5 h-3.5" />
+              <span className="menu-expand-label">Validasi TTE ({readyPimpinanTteCount} Siap)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setConsoleMode('guestbook')}
+              className={`menu-expand-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold ${
+                consoleMode === 'guestbook'
+                  ? 'bg-emerald-700 text-white shadow-xs'
+                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-emerald-500'
+              }`}
+            >
+              <BookOpenCheck className="w-3.5 h-3.5" />
+              <span className="menu-expand-label">Buku Tamu Digital</span>
+            </button>
+          </div>
+          <span className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+            Pengesahan &amp; Monitoring Eksekutif
+          </span>
+        </div>
+      )}
+
+      {isOperatorPtsp && !isPimpinan && (
+        <div className="px-5 sm:px-6 py-3 border-b border-slate-200 dark:border-slate-800 bg-teal-50/70 dark:bg-teal-950/30 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setConsoleMode('tickets')}
+              className={`menu-expand-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold ${
+                consoleMode === 'tickets'
+                  ? 'bg-teal-700 text-white shadow-xs'
+                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-teal-500'
+              }`}
+            >
+              <Ticket className="w-3.5 h-3.5" />
+              <span className="menu-expand-label">
+                Verifikasi &amp; Disposisi PTSP ({tickets.length})
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setConsoleMode('guestbook')}
+              className={`menu-expand-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold ${
+                consoleMode === 'guestbook'
+                  ? 'bg-teal-700 text-white shadow-xs'
+                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-teal-500'
+              }`}
+            >
+              <BookOpenCheck className="w-3.5 h-3.5" />
+              <span className="menu-expand-label">Buku Tamu PTSP</span>
+            </button>
+          </div>
+          <span className="text-[11px] font-semibold text-teal-800 dark:text-teal-300">
+            Verifikasi Awal &amp; Disposisi Berjenjang
+          </span>
+        </div>
+      )}
+
       {isOperatorSeksi && (
         <div className="px-5 sm:px-6 py-3 border-b border-slate-200 dark:border-slate-800 bg-teal-50/70 dark:bg-teal-950/30 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2">
@@ -891,7 +1040,197 @@ export function OperatorTicketConsole() {
         </div>
       )}
 
-      {isOperatorSeksi && consoleMode === 'informasi' ? (
+      {isPimpinan && consoleMode === 'monitoring' ? (
+        <div className="p-5 sm:p-6 space-y-5">
+          {(() => {
+            const totalAll = tickets.length;
+            const tteDone = tickets.filter(
+              (t) => t.status === 'TTE Sah (Selesai)' || t.status === 'Selesai'
+            ).length;
+            const completionRate = totalAll > 0 ? Math.round((tteDone / totalAll) * 100) : 0;
+            const avgIkm =
+              monitoringSkmRows.length > 0
+                ? (
+                    monitoringSkmRows.reduce((sum, r) => sum + (Number(r.ikmScore) || 0), 0) /
+                    monitoringSkmRows.length
+                  ).toFixed(2)
+                : '—';
+
+            return (
+              <>
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60">
+                    <p className="text-[11px] font-bold uppercase text-slate-500">Total Layanan Masuk</p>
+                    <p className="text-2xl font-black font-mono-tabular text-slate-900 dark:text-white mt-1">
+                      {totalAll}
+                    </p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      {pendingPtspCount} verifikasi · {readySeksiCount} proses Satker
+                    </p>
+                  </div>
+                  <div className="p-4 rounded-xl border border-purple-200 dark:border-purple-800 bg-purple-50/60 dark:bg-purple-950/30">
+                    <p className="text-[11px] font-bold uppercase text-purple-700 dark:text-purple-300">
+                      Menunggu Validasi TTE
+                    </p>
+                    <p className="text-2xl font-black font-mono-tabular text-purple-900 dark:text-purple-200 mt-1">
+                      {readyPimpinanTteCount}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConsoleMode('tickets');
+                        setStatusFilter('perlu_aksi');
+                      }}
+                      className="text-[11px] font-bold text-purple-700 dark:text-purple-300 hover:underline mt-0.5"
+                    >
+                      Buka Antrean Validasi →
+                    </button>
+                  </div>
+                  <div className="p-4 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/30">
+                    <p className="text-[11px] font-bold uppercase text-emerald-700 dark:text-emerald-300">
+                      Layanan TTE Sah Selesai
+                    </p>
+                    <p className="text-2xl font-black font-mono-tabular text-emerald-800 dark:text-emerald-300 mt-1">
+                      {tteDone} <span className="text-xs font-bold">({completionRate}%)</span>
+                    </p>
+                    <p className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-0.5">
+                      Rasio penyelesaian layanan
+                    </p>
+                  </div>
+                  <div className="p-4 rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50/60 dark:bg-sky-950/30">
+                    <p className="text-[11px] font-bold uppercase text-sky-700 dark:text-sky-300">
+                      Indeks Kepuasan (SKM/IKM)
+                    </p>
+                    <p className="text-2xl font-black font-mono-tabular text-sky-900 dark:text-sky-200 mt-1">
+                      {avgIkm}
+                    </p>
+                    <p className="text-[11px] text-sky-700 dark:text-sky-400 mt-0.5">
+                      {monitoringSkmRows.length} responden ·{' '}
+                      {monitoringComplaints.length + monitoringSpanReports.length} aduan/aspirasi
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {/* Rekapitulasi Layanan per Satuan Kerja */}
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 space-y-3">
+                    <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-800 dark:text-slate-200">
+                      Capaian Penyelesaian Layanan per Bidang / Satker
+                    </h4>
+                    <div className="space-y-2.5 text-xs">
+                      {PTSP_UNIT_OPTIONS.map((unitOpt) => {
+                        const unitTickets = tickets.filter(
+                          (t) => (t.dispatchedUnitId || t.unitId) === unitOpt.id
+                        );
+                        const unitDone = unitTickets.filter(
+                          (t) => t.status === 'TTE Sah (Selesai)' || t.status === 'Selesai'
+                        ).length;
+                        const pct =
+                          unitTickets.length > 0
+                            ? Math.round((unitDone / unitTickets.length) * 100)
+                            : 0;
+                        return (
+                          <div key={unitOpt.id} className="space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                                {unitOpt.title}
+                              </span>
+                              <span className="font-mono-tabular text-[11px] text-slate-500 shrink-0">
+                                {unitDone}/{unitTickets.length} selesai ({pct}%)
+                              </span>
+                            </div>
+                            <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                              <div
+                                className="h-full bg-emerald-600 rounded-full transition-all"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Ringkasan Pengaduan, SPAN LAPOR & Responden SKM Terbaru */}
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 space-y-3">
+                    <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-800 dark:text-slate-200">
+                      E-Pengaduan, SPAN LAPOR! &amp; Survei SKM Terbaru
+                    </h4>
+                    <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                      <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900">
+                        <p className="text-lg font-black font-mono-tabular text-rose-700 dark:text-rose-300">
+                          {monitoringComplaints.length}
+                        </p>
+                        <p className="text-[10px] font-bold text-rose-800 dark:text-rose-300">
+                          E-Pengaduan
+                        </p>
+                      </div>
+                      <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900">
+                        <p className="text-lg font-black font-mono-tabular text-amber-700 dark:text-amber-300">
+                          {monitoringSpanReports.length}
+                        </p>
+                        <p className="text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                          SPAN LAPOR!
+                        </p>
+                      </div>
+                      <div className="p-2.5 rounded-lg bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-900">
+                        <p className="text-lg font-black font-mono-tabular text-sky-700 dark:text-sky-300">
+                          {monitoringSkmRows.length}
+                        </p>
+                        <p className="text-[10px] font-bold text-sky-800 dark:text-sky-300">
+                          Respon SKM
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="divide-y divide-slate-200 dark:divide-slate-800 max-h-48 overflow-y-auto text-xs">
+                      {monitoringSkmRows.slice(0, 4).map((skm) => (
+                        <div key={skm.id} className="py-2 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 dark:text-white truncate">
+                              SKM: {skm.unitTitle} ({skm.userName})
+                            </p>
+                            {skm.feedback && (
+                              <p className="text-[11px] text-slate-500 truncate">{skm.feedback}</p>
+                            )}
+                          </div>
+                          <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono-tabular font-bold shrink-0">
+                            {skm.ikmScore} ({skm.grade})
+                          </span>
+                        </div>
+                      ))}
+                      {monitoringComplaints.slice(0, 3).map((comp) => (
+                        <div key={comp.id} className="py-2 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-semibold text-rose-800 dark:text-rose-300 truncate">
+                              Aduan: {comp.subject}
+                            </p>
+                            <p className="text-[11px] text-slate-500 truncate">
+                              {comp.category} · {comp.submittedAtLabel}
+                            </p>
+                          </div>
+                          <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 font-mono-tabular text-[10px] font-bold shrink-0">
+                            {comp.ticketNo}
+                          </span>
+                        </div>
+                      ))}
+                      {monitoringSkmRows.length === 0 && monitoringComplaints.length === 0 && (
+                        <p className="text-slate-500 py-4 text-center">
+                          Belum ada data survei SKM atau laporan pengaduan masuk.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </>
+            );
+          })()}
+        </div>
+      ) : (isPimpinan || isOperatorPtsp) && consoleMode === 'guestbook' ? (
+        <div className="p-5 sm:p-6">
+          <GuestbookConsolePanel readOnly />
+        </div>
+      ) : isOperatorSeksi && consoleMode === 'informasi' ? (
         <div className="p-5 sm:p-6">
           <InformasiManagerPanel />
         </div>
@@ -1977,9 +2316,17 @@ export function KepegawaianAccessGate({
 }
 
 export function AdminVerificationPanel() {
-  const { user, isAdmin, newsArticles, cloudNewsArticles } = useAuthRole();
+  const { user, isAdmin, newsArticles } = useAuthRole();
   const [activeTab, setActiveTab] = useState<
-    'news' | 'informasi' | 'operators' | 'pimpinan' | 'requests' | 'employees' | 'tickets'
+    | 'news'
+    | 'informasi'
+    | 'operators'
+    | 'pimpinan'
+    | 'requests'
+    | 'employees'
+    | 'tickets'
+    | 'guestbook'
+    | 'database'
   >('news');
 
   const [requests, setRequests] = useState<EmployeeRequestRecord[]>([]);
@@ -1989,23 +2336,6 @@ export function AdminVerificationPanel() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [statusFeedback, setStatusFeedback] = useState('');
   const [errorFeedback, setErrorFeedback] = useState('');
-
-  // ---- NEWS CRUD STATE ----
-  const [editingNewsId, setEditingNewsId] = useState<string | null>(null);
-  const [newsTitle, setNewsTitle] = useState('');
-  const [newsCategory, setNewsCategory] = useState<string>('Kegiatan');
-  const [newsSection, setNewsSection] = useState<NewsArticle['section']>('hari-ini');
-  const [newsDate, setNewsDate] = useState(() => getTodayIndonesianDate());
-  const [newsImage, setNewsImage] = useState<string>(OFFICIAL_NEWS_IMAGE_PRESETS[0].src);
-  const [newsExcerpt, setNewsExcerpt] = useState('');
-  const [newsContentText, setNewsContentText] = useState('');
-  const [newsEditingReactions, setNewsEditingReactions] = useState<NewsArticle['reactions']>({
-    bermanfaat: 0,
-    informatif: 0,
-    inspiratif: 0,
-  });
-  const [newsEditingViews, setNewsEditingViews] = useState<number>(1);
-  const [confirmDeleteNewsId, setConfirmDeleteNewsId] = useState<string | null>(null);
 
   // ---- OPERATOR CRUD STATE ----
   const [opName, setOpName] = useState('');
@@ -2122,13 +2452,11 @@ export function AdminVerificationPanel() {
 
   if (!user || !isAdmin) return null;
 
-  const builtInNewsIds = new Set(NEWS_ARTICLES.map((a) => a.id));
-  const deletedBuiltInCloudNews = cloudNewsArticles.filter(
-    (c) => builtInNewsIds.has(c.id) && c.isDeleted
-  );
-
   const operatorAccounts = employees.filter(
-    (e) => e.operatorRole === 'operator_ptsp' || e.operatorRole === 'operator_seksi'
+    (e) =>
+      e.operatorRole === 'operator_ptsp' ||
+      e.operatorRole === 'operator_seksi' ||
+      e.operatorRole === 'admin_berita'
   );
   const pimpinanAccounts = employees.filter((e) => e.operatorRole === 'pimpinan');
   const filteredPimpinanAccounts = pimpinanAccounts.filter((emp) => {
@@ -2145,110 +2473,6 @@ export function AdminVerificationPanel() {
   const activeEmployeesCount = employees.filter((e) => e.status === 'active').length;
   const verifiedUidSet = new Set(employees.filter((e) => e.status === 'active').map((e) => e.uid));
 
-  const resetNewsForm = () => {
-    setEditingNewsId(null);
-    setNewsTitle('');
-    setNewsCategory('Kegiatan');
-    setNewsSection('hari-ini');
-    setNewsDate(getTodayIndonesianDate());
-    setNewsImage(OFFICIAL_NEWS_IMAGE_PRESETS[0].src);
-    setNewsExcerpt('');
-    setNewsContentText('');
-    setNewsEditingReactions({ bermanfaat: 0, informatif: 0, inspiratif: 0 });
-    setNewsEditingViews(1);
-  };
-
-  const handleStartEditNews = (art: NewsArticle) => {
-    setErrorFeedback('');
-    setStatusFeedback('');
-    setEditingNewsId(art.id);
-    setNewsTitle(art.title);
-    setNewsCategory(art.category);
-    setNewsSection(art.section);
-    setNewsDate(art.date);
-    setNewsImage(art.image);
-    setNewsExcerpt(art.excerpt);
-    setNewsContentText(art.content.join('\n\n'));
-    setNewsEditingReactions(art.reactions || { bermanfaat: 0, informatif: 0, inspiratif: 0 });
-    setNewsEditingViews(art.views || 1);
-  };
-
-  const handleSaveNewsSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorFeedback('');
-    setStatusFeedback('');
-    const paragraphs = newsContentText
-      .split(/\n+/)
-      .map((p) => p.trim())
-      .filter(Boolean);
-
-    if (paragraphs.length === 0) {
-      setErrorFeedback('Isi berita minimal harus memiliki 1 paragraf.');
-      return;
-    }
-
-    setBusyId('save-news');
-    try {
-      await saveNewsArticle({
-        adminUser: user,
-        id: editingNewsId || undefined,
-        title: newsTitle,
-        category: newsCategory,
-        section: newsSection,
-        date: newsDate,
-        views: newsEditingViews,
-        image: newsImage,
-        excerpt: newsExcerpt,
-        content: paragraphs,
-        reactions: newsEditingReactions,
-      });
-      setStatusFeedback(
-        editingNewsId
-          ? `Berita "${newsTitle}" berhasil diperbarui dan dipublikasikan.`
-          : `Berita baru "${newsTitle}" berhasil ditambahkan ke portal.`
-      );
-      resetNewsForm();
-    } catch (err) {
-      setErrorFeedback(err instanceof Error ? err.message : 'Gagal menyimpan berita.');
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleDeleteNewsConfirm = async (art: NewsArticle) => {
-    setBusyId(`del-news-${art.id}`);
-    setErrorFeedback('');
-    setStatusFeedback('');
-    try {
-      await deleteNewsArticle({
-        adminUser: user,
-        article: art,
-        isBuiltIn: builtInNewsIds.has(art.id),
-      });
-      setConfirmDeleteNewsId(null);
-      if (editingNewsId === art.id) resetNewsForm();
-      setStatusFeedback(`Berita "${art.title}" telah dihapus dari tampilan portal.`);
-    } catch (err) {
-      setErrorFeedback(err instanceof Error ? err.message : 'Gagal menghapus berita.');
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleRestoreBuiltInNews = async (articleId: string, title: string) => {
-    setBusyId(`restore-${articleId}`);
-    setErrorFeedback('');
-    setStatusFeedback('');
-    try {
-      await restoreBuiltInNewsArticle(articleId);
-      setStatusFeedback(`Berita bawaan "${title}" berhasil dipulihkan.`);
-    } catch (err) {
-      setErrorFeedback(err instanceof Error ? err.message : 'Gagal memulihkan berita.');
-    } finally {
-      setBusyId(null);
-    }
-  };
-
   // ---- OPERATOR & EMPLOYEE HANDLERS ----
   const handleCreateOperatorSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -2258,7 +2482,7 @@ export function AdminVerificationPanel() {
     setBusyId('create-operator');
     try {
       const assignedId: OperatorUnitAssignment =
-        opRole === 'operator_ptsp' ? 'all' : opAssignedUnitId;
+        opRole === 'operator_seksi' ? opAssignedUnitId : 'all';
       const assignedTitle = getUnitTitleById(assignedId);
       await provisionEmployeeAccountByAdmin({
         adminUser: user,
@@ -2635,7 +2859,7 @@ export function AdminVerificationPanel() {
             }`}
           >
             <UserCog className="w-3.5 h-3.5" />
-            <span className="menu-expand-label">Operator PTSP &amp; Seksi ({operatorAccounts.length})</span>
+            <span className="menu-expand-label">Admin PTSP, Satker &amp; Berita ({operatorAccounts.length})</span>
           </button>
           <button
             type="button"
@@ -2682,6 +2906,30 @@ export function AdminVerificationPanel() {
           >
             <span className="menu-expand-label">Antrean Tiket ({tickets.length})</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('guestbook')}
+            className={`menu-expand-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 ${
+              activeTab === 'guestbook'
+                ? 'bg-amber-600 text-white shadow-xs'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-amber-200 dark:border-amber-800 hover:border-amber-500'
+            }`}
+          >
+            <BookOpenCheck className="w-3.5 h-3.5" />
+            <span className="menu-expand-label">Buku Tamu</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('database')}
+            className={`menu-expand-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 ${
+              activeTab === 'database'
+                ? 'bg-amber-600 text-white shadow-xs'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-amber-200 dark:border-amber-800 hover:border-amber-500'
+            }`}
+          >
+            <Database className="w-3.5 h-3.5" />
+            <span className="menu-expand-label">Database &amp; Cadangan</span>
+          </button>
         </div>
       </div>
 
@@ -2700,343 +2948,13 @@ export function AdminVerificationPanel() {
           </div>
         )}
 
-        {/* TAB 1: KELOLA DATA BERITA */}
-        {activeTab === 'news' && (
-          <div className="space-y-6">
-            <form
-              onSubmit={(e) => void handleSaveNewsSubmit(e)}
-              className="p-4 sm:p-5 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/40 dark:bg-amber-950/20 space-y-4"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
-                    {editingNewsId ? (
-                      <>
-                        <Edit3 className="w-3.5 h-3.5" />
-                        <span>Edit Artikel Berita</span>
-                      </>
-                    ) : (
-                      <>
-                        <PlusCircle className="w-3.5 h-3.5" />
-                        <span>Tambah Berita Baru ke Portal</span>
-                      </>
-                    )}
-                  </h4>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                    Berita yang disimpan otomatis tampil di halaman Beranda, menu Berita, dan
-                    Pencarian Global.
-                  </p>
-                </div>
-                {editingNewsId && (
-                  <button
-                    type="button"
-                    onClick={resetNewsForm}
-                    className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-700 dark:text-slate-200"
-                  >
-                    Batal Edit / Buat Baru
-                  </button>
-                )}
-              </div>
+        {/* TAB 1: KELOLA DATA BERITA & KLASIFIKASI SATKER */}
+        {activeTab === 'news' && <NewsManagerPanel compactHeader />}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="sm:col-span-2 lg:col-span-4">
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Judul Berita *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    minLength={3}
-                    maxLength={220}
-                    value={newsTitle}
-                    onChange={(e) => setNewsTitle(e.target.value)}
-                    placeholder="Contoh: Kankemenag Murung Raya Gelar Pembinaan Pelayanan PTSP Prima..."
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Kategori Berita *
-                  </label>
-                  <select
-                    value={newsCategory}
-                    onChange={(e) => setNewsCategory(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
-                  >
-                    {NEWS_CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Penempatan / Rubrik *
-                  </label>
-                  <select
-                    value={newsSection}
-                    onChange={(e) => setNewsSection(e.target.value as NewsArticle['section'])}
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
-                  >
-                    {NEWS_SECTIONS.map((sec) => (
-                      <option key={sec.value} value={sec.value}>
-                        {sec.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Tanggal Publikasi *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={newsDate}
-                    onChange={(e) => setNewsDate(e.target.value)}
-                    placeholder="Contoh: 18 November 2026"
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Foto Berita (Preset Resmi)
-                  </label>
-                  <select
-                    value={
-                      OFFICIAL_NEWS_IMAGE_PRESETS.some((p) => p.src === newsImage)
-                        ? newsImage
-                        : ''
-                    }
-                    onChange={(e) => {
-                      if (e.target.value) setNewsImage(e.target.value);
-                    }}
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
-                  >
-                    <option value="" disabled>
-                      Pilih preset foto...
-                    </option>
-                    {OFFICIAL_NEWS_IMAGE_PRESETS.map((preset) => (
-                      <option key={preset.id} value={preset.src}>
-                        {preset.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="sm:col-span-2 lg:col-span-4">
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    URL Gambar Berita (atau otomatis terisi dari Preset) *
-                  </label>
-                  <div className="flex items-center gap-3">
-                    <div className="w-16 h-11 rounded-lg overflow-hidden border border-slate-300 dark:border-slate-700 bg-slate-100 shrink-0 flex items-center justify-center">
-                      {newsImage ? (
-                        <SafeImage
-                          src={newsImage}
-                          alt="Pratinjau gambar berita"
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <ImageIcon className="w-4 h-4 text-slate-400" />
-                      )}
-                    </div>
-                    <input
-                      type="text"
-                      required
-                      maxLength={500}
-                      value={newsImage}
-                      onChange={(e) => setNewsImage(e.target.value)}
-                      placeholder="https://... atau pilih preset gambar di atas"
-                      className="flex-1 px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
-                    />
-                  </div>
-                </div>
-
-                <div className="sm:col-span-2 lg:col-span-4">
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Ringkasan Singkat (Excerpt) *
-                  </label>
-                  <textarea
-                    rows={2}
-                    required
-                    minLength={5}
-                    maxLength={600}
-                    value={newsExcerpt}
-                    onChange={(e) => setNewsExcerpt(e.target.value)}
-                    placeholder="Tuliskan ringkasan 1-2 kalimat yang tampil pada kartu berita..."
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
-                  />
-                </div>
-
-                <div className="sm:col-span-2 lg:col-span-4">
-                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Isi Artikel Lengkap (Pisahkan tiap paragraf dengan baris baru) *
-                  </label>
-                  <textarea
-                    rows={5}
-                    required
-                    value={newsContentText}
-                    onChange={(e) => setNewsContentText(e.target.value)}
-                    placeholder={`PURUK CAHU — Tulis paragraf pertama berita...\n\nTulis paragraf kedua dan seterusnya...`}
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 leading-relaxed"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2">
-                <button
-                  type="submit"
-                  disabled={busyId === 'save-news'}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-xs font-bold transition-colors"
-                >
-                  {editingNewsId ? (
-                    <Edit3 className="w-3.5 h-3.5" />
-                  ) : (
-                    <PlusCircle className="w-3.5 h-3.5" />
-                  )}
-                  <span>
-                    {busyId === 'save-news'
-                      ? 'Menyimpan Berita...'
-                      : editingNewsId
-                      ? 'Simpan Perubahan Berita'
-                      : 'Publikasikan Berita Baru'}
-                  </span>
-                </button>
-              </div>
-            </form>
-
-            {/* Daftar Berita Portal */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                  Daftar Seluruh Berita Aktif ({newsArticles.length})
-                </h4>
-              </div>
-
-              <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-                {newsArticles.map((art) => {
-                  const isBuiltIn = builtInNewsIds.has(art.id);
-                  const isConfirming = confirmDeleteNewsId === art.id;
-                  return (
-                    <div
-                      key={art.id}
-                      className="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-950"
-                    >
-                      <div className="flex items-start gap-3 min-w-0">
-                        <div className="w-16 h-12 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-800 shrink-0">
-                          <SafeImage
-                            src={art.image}
-                            alt={art.title}
-                            className="w-full h-full object-cover"
-                          />
-                        </div>
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 font-bold">
-                              {art.category}
-                            </span>
-                            <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 font-semibold">
-                              {art.section}
-                            </span>
-                            <span className="text-slate-500">{art.date}</span>
-                            {!isBuiltIn && (
-                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold">
-                                Tambahan Super Admin
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white line-clamp-1">
-                            {art.title}
-                          </p>
-                          <p className="text-[11px] text-slate-500 line-clamp-1">{art.excerpt}</p>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleStartEditNews(art)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          <span>Edit</span>
-                        </button>
-
-                        {isConfirming ? (
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              disabled={busyId === `del-news-${art.id}`}
-                              onClick={() => void handleDeleteNewsConfirm(art)}
-                              className="px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold"
-                            >
-                              Yakin Hapus
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteNewsId(null)}
-                              className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold"
-                            >
-                              Batal
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteNewsId(art.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/50 text-xs font-bold"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>Hapus</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {deletedBuiltInCloudNews.length > 0 && (
-                <div className="pt-3 space-y-2">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Arsip Berita Bawaan yang Dihapus ({deletedBuiltInCloudNews.length})
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {deletedBuiltInCloudNews.map((item) => (
-                      <div
-                        key={item.id}
-                        className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex items-center justify-between gap-2 text-xs"
-                      >
-                        <span className="truncate text-slate-600 dark:text-slate-400">
-                          {item.title}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={busyId === `restore-${item.id}`}
-                          onClick={() => void handleRestoreBuiltInNews(item.id, item.title)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold shrink-0"
-                        >
-                          <RotateCcw className="w-3 h-3" />
-                          <span>Pulihkan</span>
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* TAB 2: KELOLA AKUN OPERATOR PTSP & OPERATOR SEKSI */}
+        {/* TAB 2: KELOLA AKUN ADMIN PTSP, SATKER & BERITA */}
         {activeTab === 'operators' && (
           <div className="space-y-6">
-            {/* Form Tambah Operator PTSP / Operator Seksi */}
+            {/* Form Tambah Admin PTSP / Admin Satker / Admin Berita */}
             <form
               onSubmit={(e) => void handleCreateOperatorSubmit(e)}
               className="p-4 sm:p-5 rounded-xl border border-teal-200 dark:border-teal-800 bg-teal-50/50 dark:bg-teal-950/30 space-y-3"
@@ -3044,12 +2962,12 @@ export function AdminVerificationPanel() {
               <div className="space-y-0.5">
                 <h4 className="text-xs font-extrabold uppercase tracking-wider text-teal-900 dark:text-teal-200 flex items-center gap-1.5">
                   <UserPlus className="w-3.5 h-3.5" />
-                  <span>Tambah Akun Operator PTSP atau Operator Seksi</span>
+                  <span>Tambah Akun Admin Layanan PTSP, Admin Satker, atau Admin Berita</span>
                 </h4>
                 <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                  Super Admin dapat mendaftarkan akun <strong>Operator PTSP</strong> (kelola semua
-                  tiket) atau <strong>Operator Seksi</strong> (kelola tiket bidang/seksi tertentu)
-                  dengan NIP dan Password awal.
+                  Super Admin dapat mendaftarkan akun <strong>Admin Layanan PTSP</strong> (verifikasi
+                  &amp; disposisi), <strong>Admin Satker</strong> (proses bidang/seksi tertentu),
+                  atau <strong>Admin Berita</strong> (publikasi berita per Satker &amp; Umum).
                 </p>
               </div>
 
@@ -3065,7 +2983,7 @@ export function AdminVerificationPanel() {
                   required
                   value={opName}
                   onChange={(e) => setOpName(e.target.value)}
-                  placeholder="Nama Lengkap Operator *"
+                  placeholder="Nama Lengkap Petugas *"
                   className="px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
                 />
                 <input
@@ -3093,18 +3011,22 @@ export function AdminVerificationPanel() {
                     const next = e.target.value as EmployeeOperatorRole;
                     setOpRole(next);
                     if (next === 'operator_ptsp') {
-                      setOpJabatan('Operator PTSP');
+                      setOpJabatan('Admin Layanan PTSP');
                       setOpUnitKerja('Loket PTSP Kankemenag Murung Raya');
+                    } else if (next === 'admin_berita') {
+                      setOpJabatan('Admin Berita / Humas');
+                      setOpUnitKerja('Humas & Publikasi Kankemenag Murung Raya');
                     } else if (next === 'operator_seksi') {
                       const unitTitle = getUnitTitleById(opAssignedUnitId);
-                      setOpJabatan(`Operator ${unitTitle}`);
+                      setOpJabatan(`Admin Satker ${unitTitle}`);
                       setOpUnitKerja(unitTitle);
                     }
                   }}
                   className="px-3 py-2 text-xs font-bold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
                 >
-                  <option value="operator_ptsp">Peran: Operator PTSP (Semua Bidang)</option>
-                  <option value="operator_seksi">Peran: Operator Seksi (Per Bidang)</option>
+                  <option value="operator_ptsp">Peran: Admin Layanan PTSP (Semua Bidang)</option>
+                  <option value="operator_seksi">Peran: Admin Satker (Per Bidang)</option>
+                  <option value="admin_berita">Peran: Admin Berita (Satker &amp; Umum)</option>
                 </select>
 
                 {opRole === 'operator_seksi' ? (
@@ -3200,12 +3122,16 @@ export function AdminVerificationPanel() {
                                 className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
                                   emp.operatorRole === 'operator_ptsp'
                                     ? 'bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-300'
+                                    : emp.operatorRole === 'admin_berita'
+                                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
                                     : 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300'
                                 }`}
                               >
                                 {emp.operatorRole === 'operator_ptsp'
-                                  ? 'Operator PTSP (Semua Bidang)'
-                                  : `Operator Seksi · ${
+                                  ? 'Admin Layanan PTSP (Semua Bidang)'
+                                  : emp.operatorRole === 'admin_berita'
+                                  ? 'Admin Berita (Satker & Umum)'
+                                  : `Admin Satker · ${
                                       emp.assignedUnitTitle ||
                                       getUnitTitleById(emp.assignedUnitId)
                                     }`}
@@ -3338,10 +3264,11 @@ export function AdminVerificationPanel() {
                               }
                               className="px-3 py-1.5 text-xs font-bold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
                             >
-                              <option value="operator_ptsp">Peran: Operator PTSP (Semua)</option>
-                              <option value="operator_seksi">Peran: Operator Seksi</option>
-                              <option value="pimpinan">Peran: Pimpinan (Pengesahan TTE)</option>
-                              <option value="pegawai">Turunkan ke Pegawai Biasa</option>
+                              <option value="operator_ptsp">Peran: Admin Layanan PTSP (Semua)</option>
+                              <option value="operator_seksi">Peran: Admin Satker</option>
+                              <option value="admin_berita">Peran: Admin Berita (Satker &amp; Umum)</option>
+                              <option value="pimpinan">Peran: Pimpinan (Monitoring &amp; TTE)</option>
+                              <option value="pegawai">Turunkan ke User Pegawai</option>
                             </select>
                             {editEmpRole === 'operator_seksi' ? (
                               <select
@@ -4049,10 +3976,11 @@ export function AdminVerificationPanel() {
                               }
                               className="px-3 py-1.5 text-xs font-bold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
                             >
-                              <option value="pegawai">Peran: Pegawai Biasa</option>
-                              <option value="operator_ptsp">Peran: Operator PTSP</option>
-                              <option value="operator_seksi">Peran: Operator Seksi</option>
-                              <option value="pimpinan">Peran: Pimpinan (Pengesahan TTE)</option>
+                              <option value="pegawai">Peran: User Pegawai</option>
+                              <option value="operator_ptsp">Peran: Admin Layanan PTSP</option>
+                              <option value="operator_seksi">Peran: Admin Satker</option>
+                              <option value="admin_berita">Peran: Admin Berita (Satker &amp; Umum)</option>
+                              <option value="pimpinan">Peran: Admin Pimpinan (Monitoring &amp; TTE)</option>
                             </select>
                             {editEmpRole === 'operator_seksi' ? (
                               <select
@@ -4278,10 +4206,11 @@ export function AdminVerificationPanel() {
                       onChange={(e) => setPromoteOpRole(e.target.value as EmployeeOperatorRole)}
                       className="px-3 py-2 text-xs font-bold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
                     >
-                      <option value="pegawai">Peran: Pegawai Biasa</option>
-                      <option value="operator_ptsp">Peran: Operator PTSP</option>
-                      <option value="operator_seksi">Peran: Operator Seksi</option>
-                      <option value="pimpinan">Peran: Pimpinan (Pengesahan TTE)</option>
+                      <option value="pegawai">Peran: User Pegawai</option>
+                      <option value="operator_ptsp">Peran: Admin Layanan PTSP</option>
+                      <option value="operator_seksi">Peran: Admin Satker</option>
+                      <option value="admin_berita">Peran: Admin Berita (Satker &amp; Umum)</option>
+                      <option value="pimpinan">Peran: Admin Pimpinan (Monitoring &amp; TTE)</option>
                     </select>
                     {promoteOpRole === 'operator_seksi' ? (
                       <select
@@ -4528,6 +4457,12 @@ export function AdminVerificationPanel() {
 
         {/* TAB MENU INFORMASI & EKSPOR/IMPOR EXCEL (6 SEKSI) */}
         {activeTab === 'informasi' && <InformasiManagerPanel />}
+
+        {/* TAB BUKU TAMU DIGITAL */}
+        {activeTab === 'guestbook' && <GuestbookConsolePanel />}
+
+        {/* TAB PENGELOLAAN DATABASE, CADANGAN & PEMULIHAN */}
+        {activeTab === 'database' && <DatabaseBackupPanel />}
       </div>
 
       {/* MODAL INSPEKSI BERKAS UNGGAHAN UNTUK SUPER ADMIN */}

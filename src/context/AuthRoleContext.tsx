@@ -4,12 +4,15 @@ import {
   ADMIN_EMAIL,
   auth,
   completeGoogleRedirectSignIn,
+  DEFAULT_PORTAL_CONFIG,
+  getLocalDateKey,
   isEligibleSessionUser,
   isGoogleAuthUser,
   isNipEmployeeEmail,
   mapFirebaseAuthError,
   mergeInformasiUnits,
   mergeNewsArticles,
+  recordGuestbookEntry,
   registerEmployeeNipRequest,
   registerPublicWithEmail,
   signInEmployeeWithNip,
@@ -24,6 +27,7 @@ import {
   subscribeMyUserProfile,
   subscribeMyVerifiedEmployee,
   subscribeNewsArticles,
+  subscribePortalSystemConfig,
   subscribePtspTickets,
   upsertGoogleUserProfile,
   type AccountTier,
@@ -34,6 +38,8 @@ import {
   type EmployeeRequestRecord,
   type EmployeeUnitCategory,
   type OperatorUnitAssignment,
+  type PortalSystemConfigRecord,
+  type SeksiUnitId,
   type TicketSubscriptionScope,
   type UserProfileRecord,
   type VerifiedEmployeeRecord,
@@ -41,6 +47,45 @@ import {
 import { NEWS_ARTICLES } from '@/src/data/kemenagData';
 import { INFORMASI_UNITS, type InformasiUnitConfig } from '@/src/data/informasiData';
 import type { NewsArticle } from '@/src/types';
+
+export type SuperAdminViewAsRole =
+  | 'super_admin'
+  | 'pimpinan'
+  | 'operator_ptsp'
+  | 'operator_seksi'
+  | 'admin_berita'
+  | 'pegawai'
+  | 'public';
+
+export interface SuperAdminViewAsConfig {
+  role: SuperAdminViewAsRole;
+  satkerUnitId: SeksiUnitId;
+  employeeUnitCategory: EmployeeUnitCategory;
+}
+
+export interface GuestVisitorSession {
+  guestId: string;
+  fullName: string;
+  originOrUnit: string;
+  phone?: string;
+  purpose: string;
+  visitedAtLabel: string;
+}
+
+const DEFAULT_VIEW_AS_CONFIG: SuperAdminViewAsConfig = {
+  role: 'super_admin',
+  satkerUnitId: 'bimas-islam',
+  employeeUnitCategory: 'kankemenag',
+};
+
+const SATKER_UNIT_TITLES: Record<SeksiUnitId, string> = {
+  sekretariat: 'Subbag Tata Usaha / Sekretariat',
+  'bimas-islam': 'Seksi Bimas Islam',
+  pendis: 'Seksi Pendidikan Islam / Madrasah',
+  'bimas-hindu': 'Penyelenggara Bimas Hindu',
+  'bimas-kristen': 'Penyelenggara Bimas Kristen',
+  kepegawaian: 'Analis SDM / Kepegawaian',
+};
 
 export interface PortalNotification {
   id: string;
@@ -63,10 +108,16 @@ interface AuthRoleContextValue {
   isNipSession: boolean;
   authLoading: boolean;
   authError: string;
+  isRealSuperAdmin: boolean;
+  isSimulatingRole: boolean;
+  viewAsConfig: SuperAdminViewAsConfig;
+  setViewAsConfig: (next: Partial<SuperAdminViewAsConfig>) => void;
+  resetViewAs: () => void;
   isAdmin: boolean;
   operatorRole: EmployeeOperatorRole;
   isOperatorPtsp: boolean;
   isOperatorSeksi: boolean;
+  isAdminBerita: boolean;
   isPimpinan: boolean;
   assignedUnitId?: OperatorUnitAssignment;
   assignedUnitTitle?: string;
@@ -78,6 +129,9 @@ interface AuthRoleContextValue {
   hasGoogleProvider: boolean;
   myUserProfile: UserProfileRecord | null;
   isRegisteredGoogleVisitor: boolean;
+  guestVisitor: GuestVisitorSession | null;
+  isOccasionalGuest: boolean;
+  portalConfig: PortalSystemConfigRecord;
   accountTier: AccountTier | 'tamu';
   newsArticles: NewsArticle[];
   cloudNewsArticles: CloudNewsArticleRecord[];
@@ -106,6 +160,13 @@ interface AuthRoleContextValue {
     email: string;
     password: string;
   }) => Promise<void>;
+  checkInOccasionalGuest: (params: {
+    fullName: string;
+    originOrUnit: string;
+    phone?: string;
+    purpose: string;
+  }) => Promise<GuestVisitorSession>;
+  clearGuestVisitor: () => void;
   signInSuperAdminWithEmail: (email: string, password: string) => Promise<User | null>;
   signInOperatorWithNip: (nip: string, password: string) => Promise<User | null>;
   signInWithNip: (nip: string, password: string) => Promise<User | null>;
@@ -161,6 +222,33 @@ function saveReadSignatures(uid: string, map: Record<string, true>) {
   }
 }
 
+function loadSessionViewAs(): SuperAdminViewAsConfig {
+  try {
+    const raw = sessionStorage.getItem('kemenag_mura_super_admin_view_as');
+    if (!raw) return DEFAULT_VIEW_AS_CONFIG;
+    const parsed = JSON.parse(raw) as Partial<SuperAdminViewAsConfig>;
+    return {
+      role: parsed.role || 'super_admin',
+      satkerUnitId: parsed.satkerUnitId || 'bimas-islam',
+      employeeUnitCategory: parsed.employeeUnitCategory || 'kankemenag',
+    };
+  } catch {
+    return DEFAULT_VIEW_AS_CONFIG;
+  }
+}
+
+function loadSessionGuestVisitor(): GuestVisitorSession | null {
+  try {
+    const raw = sessionStorage.getItem('kemenag_mura_occasional_guest_v1');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as GuestVisitorSession;
+    if (parsed && parsed.guestId && parsed.fullName) return parsed;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function AuthRoleProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(auth.currentUser);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
@@ -172,6 +260,13 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
   const [adminPendingRequests, setAdminPendingRequests] = useState<EmployeeRequestRecord[]>([]);
   const [cloudNewsArticles, setCloudNewsArticles] = useState<CloudNewsArticleRecord[]>([]);
   const [cloudInfoSections, setCloudInfoSections] = useState<CloudInfoSectionRecord[]>([]);
+  const [portalConfig, setPortalConfig] = useState<PortalSystemConfigRecord>(DEFAULT_PORTAL_CONFIG);
+  const [viewAsConfig, setViewAsConfigState] = useState<SuperAdminViewAsConfig>(() =>
+    loadSessionViewAs()
+  );
+  const [guestVisitor, setGuestVisitor] = useState<GuestVisitorSession | null>(() =>
+    loadSessionGuestVisitor()
+  );
   const [readMap, setReadMap] = useState<Record<string, true>>({});
 
   const [loginModalOpen, setLoginModalOpen] = useState<boolean>(false);
@@ -187,35 +282,83 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
   const isNipSession = isNipEmployeeEmail(user?.email);
   const hasGoogleProvider = isGoogleAuthUser(user);
 
-  const isAdmin = Boolean(user?.email && user.email === ADMIN_EMAIL && user.emailVerified);
-  const isVerifiedEmployee = Boolean(
-    isAdmin || (isEligibleUser && myVerifiedEmployee?.status === 'active')
-  );
-  const isVerifiedKuaEmployee = Boolean(
-    isAdmin ||
-      (isEligibleUser &&
-        myVerifiedEmployee?.status === 'active' &&
-        myVerifiedEmployee.unitCategory === 'kua_kecamatan')
-  );
+  const isRealSuperAdmin = Boolean(user?.email && user.email === ADMIN_EMAIL && user.emailVerified);
+  const activeViewAsRole: SuperAdminViewAsRole = isRealSuperAdmin ? viewAsConfig.role : 'super_admin';
+  const isSimulatingRole = Boolean(isRealSuperAdmin && activeViewAsRole !== 'super_admin');
 
-  const operatorRole: EmployeeOperatorRole =
-    !isAdmin && isEligibleUser && myVerifiedEmployee?.status === 'active'
-      ? myVerifiedEmployee.operatorRole || 'pegawai'
-      : 'pegawai';
+  const isAdmin = Boolean(isRealSuperAdmin && activeViewAsRole === 'super_admin');
+
+  const setViewAsConfig = (next: Partial<SuperAdminViewAsConfig>) => {
+    setViewAsConfigState((prev) => {
+      const merged = { ...prev, ...next };
+      try {
+        sessionStorage.setItem('kemenag_mura_super_admin_view_as', JSON.stringify(merged));
+      } catch {
+        // ignore storage quota errors
+      }
+      return merged;
+    });
+  };
+
+  const resetViewAs = () => {
+    setViewAsConfigState(DEFAULT_VIEW_AS_CONFIG);
+    try {
+      sessionStorage.removeItem('kemenag_mura_super_admin_view_as');
+    } catch {
+      // ignore
+    }
+  };
+
+  const isVerifiedEmployee = isRealSuperAdmin
+    ? activeViewAsRole !== 'public'
+    : Boolean(isEligibleUser && myVerifiedEmployee?.status === 'active');
+
+  const isVerifiedKuaEmployee = isRealSuperAdmin
+    ? activeViewAsRole === 'super_admin' ||
+      (activeViewAsRole === 'pegawai' && viewAsConfig.employeeUnitCategory === 'kua_kecamatan')
+    : Boolean(
+        isEligibleUser &&
+          myVerifiedEmployee?.status === 'active' &&
+          myVerifiedEmployee.unitCategory === 'kua_kecamatan'
+      );
+
+  const operatorRole: EmployeeOperatorRole = isRealSuperAdmin
+    ? activeViewAsRole === 'pimpinan' ||
+      activeViewAsRole === 'operator_ptsp' ||
+      activeViewAsRole === 'operator_seksi' ||
+      activeViewAsRole === 'admin_berita'
+      ? activeViewAsRole
+      : 'pegawai'
+    : isEligibleUser && myVerifiedEmployee?.status === 'active'
+    ? myVerifiedEmployee.operatorRole || 'pegawai'
+    : 'pegawai';
 
   const isOperatorPtsp = operatorRole === 'operator_ptsp';
   const isOperatorSeksi = operatorRole === 'operator_seksi';
+  const isAdminBerita = operatorRole === 'admin_berita';
   const isPimpinan = operatorRole === 'pimpinan';
-  const assignedUnitId = isOperatorSeksi ? myVerifiedEmployee?.assignedUnitId : undefined;
-  const assignedUnitTitle = isOperatorSeksi ? myVerifiedEmployee?.assignedUnitTitle : undefined;
 
-  const isMasyarakatLogin = Boolean(
-    user && !isAdmin && !isVerifiedEmployee && !isNipSession
-  );
+  const assignedUnitId: OperatorUnitAssignment | undefined = isOperatorSeksi
+    ? isRealSuperAdmin
+      ? viewAsConfig.satkerUnitId
+      : myVerifiedEmployee?.assignedUnitId
+    : undefined;
 
-  const isRegisteredGoogleVisitor = Boolean(
-    user && hasGoogleProvider && myUserProfile
-  );
+  const assignedUnitTitle = isOperatorSeksi
+    ? isRealSuperAdmin
+      ? SATKER_UNIT_TITLES[viewAsConfig.satkerUnitId] || viewAsConfig.satkerUnitId
+      : myVerifiedEmployee?.assignedUnitTitle
+    : undefined;
+
+  const isMasyarakatLogin = isRealSuperAdmin
+    ? activeViewAsRole === 'public'
+    : Boolean(user && !isRealSuperAdmin && !isVerifiedEmployee && !isNipSession);
+
+  const isRegisteredGoogleVisitor = isRealSuperAdmin
+    ? activeViewAsRole === 'public'
+    : Boolean(user && hasGoogleProvider && myUserProfile);
+
+  const isOccasionalGuest = Boolean(!user && guestVisitor);
 
   const accountTier: AccountTier | 'tamu' = !user
     ? 'tamu'
@@ -248,9 +391,16 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
         // Fallback smoothly to default INFORMASI_UNITS on transient connectivity failure
       }
     );
+    const unsubPortalCfg = subscribePortalSystemConfig(
+      (cfg) => setPortalConfig(cfg),
+      () => {
+        // Fallback smoothly to DEFAULT_PORTAL_CONFIG
+      }
+    );
     return () => {
       unsubNews();
       unsubInfo();
+      unsubPortalCfg();
     };
   }, []);
 
@@ -260,6 +410,12 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
       setAuthLoading(false);
       if (currentUser) {
         setReadMap(loadReadSignatures(currentUser.uid));
+        setGuestVisitor(null);
+        try {
+          sessionStorage.removeItem('kemenag_mura_occasional_guest_v1');
+        } catch {
+          // ignore
+        }
         if (isEligibleSessionUser(currentUser)) {
           void upsertGoogleUserProfile(currentUser).catch(() => {
             // handled inside firebase.ts
@@ -267,6 +423,7 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
         }
       } else {
         setReadMap({});
+        setViewAsConfigState(DEFAULT_VIEW_AS_CONFIG);
       }
     });
     return () => unsub();
@@ -345,7 +502,7 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
     );
 
     let unsubAdminReqs: (() => void) | null = null;
-    if (isAdmin) {
+    if (isRealSuperAdmin || isAdmin) {
       unsubAdminReqs = subscribeAllEmployeeRequests(
         (rows) => setAdminPendingRequests(rows),
         () => {
@@ -363,7 +520,73 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
       unsubTickets();
       if (unsubAdminReqs) unsubAdminReqs();
     };
-  }, [user, isEligibleUser, isAdmin, isOperatorPtsp, isOperatorSeksi, isPimpinan, assignedUnitId]);
+  }, [user, isEligibleUser, isRealSuperAdmin, isAdmin, isOperatorPtsp, isOperatorSeksi, isPimpinan, assignedUnitId]);
+
+  // Automatic daily Guestbook (Buku Tamu) check-in for logged-in Pegawai and Google/Email Public users
+  useEffect(() => {
+    if (!portalConfig.autoGuestbookEnabled) return;
+    if (!user || !isEligibleUser || isRealSuperAdmin) return;
+
+    const dateKey = getLocalDateKey();
+
+    if (myVerifiedEmployee?.status === 'active') {
+      const storageKey = `kemenag_mura_gb_checked_${user.uid}_pegawai_${dateKey}`;
+      try {
+        if (localStorage.getItem(storageKey)) return;
+      } catch {
+        // ignore storage restrictions
+      }
+      void recordGuestbookEntry({
+        visitorType: 'pegawai',
+        userId: user.uid,
+        fullName: myVerifiedEmployee.fullName || user.displayName || 'Pegawai Kemenag Mura',
+        email: user.email || myVerifiedEmployee.email,
+        nip: myVerifiedEmployee.nip,
+        originOrUnit: myVerifiedEmployee.unitKerja || 'Kankemenag Kab. Murung Raya',
+        purpose: 'Akses Layanan Kepegawaian & Portal PTSP',
+        deterministicDaily: true,
+      }).then(() => {
+        try {
+          localStorage.setItem(storageKey, '1');
+        } catch {
+          // ignore
+        }
+      });
+      return;
+    }
+
+    if (!isNipSession) {
+      const storageKey = `kemenag_mura_gb_checked_${user.uid}_public_${dateKey}`;
+      try {
+        if (localStorage.getItem(storageKey)) return;
+      } catch {
+        // ignore
+      }
+      void recordGuestbookEntry({
+        visitorType: 'public_google',
+        userId: user.uid,
+        fullName: user.displayName || user.email?.split('@')[0] || 'Pengunjung Portal',
+        email: user.email || undefined,
+        originOrUnit: hasGoogleProvider ? 'Masyarakat Umum (Akun Google)' : 'Masyarakat Umum (Akun Email)',
+        purpose: 'Akses Layanan Publik PTSP Digital',
+        deterministicDaily: true,
+      }).then(() => {
+        try {
+          localStorage.setItem(storageKey, '1');
+        } catch {
+          // ignore
+        }
+      });
+    }
+  }, [
+    portalConfig.autoGuestbookEnabled,
+    user,
+    isEligibleUser,
+    isRealSuperAdmin,
+    isNipSession,
+    hasGoogleProvider,
+    myVerifiedEmployee,
+  ]);
 
   const requestOpenAdminConsole = () => {
     setAdminConsoleTriggerCount((c) => c + 1);
@@ -383,7 +606,7 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
 
       if (isCtrlAltOperator) {
         e.preventDefault();
-        if (!isAdmin && (isOperatorPtsp || isOperatorSeksi || isPimpinan)) {
+        if (!isRealSuperAdmin && (isOperatorPtsp || isOperatorSeksi || isAdminBerita || isPimpinan)) {
           setOperatorModalOpen(false);
           setSuperAdminModalOpen(false);
           setLoginModalOpen(false);
@@ -400,7 +623,7 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
       if (!isCtrlAltAdmin && !isAltShiftAdmin) return;
 
       e.preventDefault();
-      if (isAdmin) {
+      if (isRealSuperAdmin) {
         setSuperAdminModalOpen(false);
         setOperatorModalOpen(false);
         setLoginModalOpen(false);
@@ -415,7 +638,7 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
 
     window.addEventListener('keydown', onGlobalKeyDown);
     return () => window.removeEventListener('keydown', onGlobalKeyDown);
-  }, [isAdmin, isOperatorPtsp, isOperatorSeksi, isPimpinan]);
+  }, [isRealSuperAdmin, isOperatorPtsp, isOperatorSeksi, isAdminBerita, isPimpinan]);
 
   const openLoginModal = (tab: 'google' | 'pegawai' = 'google', promptMessage?: string) => {
     setAuthError('');
@@ -585,8 +808,80 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const checkInOccasionalGuest = async (params: {
+    fullName: string;
+    originOrUnit: string;
+    phone?: string;
+    purpose: string;
+  }): Promise<GuestVisitorSession> => {
+    setAuthError('');
+    const fullName = params.fullName.trim();
+    const originOrUnit = params.originOrUnit.trim();
+    const purpose = params.purpose.trim();
+    const phone = params.phone?.trim();
+
+    if (fullName.length < 2) {
+      throw new Error('Nama lengkap wajib diisi minimal 2 huruf.');
+    }
+    if (originOrUnit.length < 2) {
+      throw new Error('Asal instansi / alamat wajib diisi.');
+    }
+    if (purpose.length < 2) {
+      throw new Error('Keperluan layanan wajib diisi.');
+    }
+
+    const guestId = `tamu_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    let visitedAtLabel = new Date().toLocaleDateString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+
+    if (portalConfig.autoGuestbookEnabled) {
+      const saved = await recordGuestbookEntry({
+        visitorType: 'public_tamu',
+        userId: guestId,
+        fullName,
+        originOrUnit,
+        phone,
+        purpose,
+        deterministicDaily: false,
+      });
+      visitedAtLabel = saved.visitedAtLabel;
+    }
+
+    const sessionData: GuestVisitorSession = {
+      guestId,
+      fullName,
+      originOrUnit,
+      phone: phone || undefined,
+      purpose,
+      visitedAtLabel,
+    };
+    setGuestVisitor(sessionData);
+    try {
+      sessionStorage.setItem('kemenag_mura_occasional_guest_v1', JSON.stringify(sessionData));
+    } catch {
+      // ignore
+    }
+    setLoginModalOpen(false);
+    setServiceCatalogRedirectCount((c) => c + 1);
+    return sessionData;
+  };
+
+  const clearGuestVisitor = () => {
+    setGuestVisitor(null);
+    try {
+      sessionStorage.removeItem('kemenag_mura_occasional_guest_v1');
+    } catch {
+      // ignore
+    }
+  };
+
   const signOut = async (): Promise<void> => {
     setAuthError('');
+    resetViewAs();
+    clearGuestVisitor();
     await signOutGoogle();
   };
 
@@ -719,6 +1014,8 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
             ? 'Operator PTSP Aktif'
             : isOperatorSeksi
             ? 'Operator Seksi Aktif'
+            : isAdminBerita
+            ? 'Admin Berita Aktif'
             : 'Akun Pegawai Aktif'
           : 'Akses Pegawai Nonaktif',
         tone: isActive ? 'indigo' : 'rose',
@@ -727,6 +1024,8 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
             ? 'Akun Pimpinan TTE Aktif'
             : isOperatorPtsp
             ? 'Akun Operator PTSP Aktif'
+            : isAdminBerita
+            ? 'Akun Admin Berita Aktif'
             : isOperatorSeksi
             ? `Akun Operator ${myVerifiedEmployee.assignedUnitTitle || 'Seksi'} Aktif`
             : 'Verifikasi Pegawai Disetujui Super Admin'
@@ -741,6 +1040,8 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
                 ? ' & Konsol Pengesahan TTE Pimpinan'
                 : isOperatorPtsp
                 ? ' & Konsol Operator PTSP'
+                : isAdminBerita
+                ? ' & Konsol Admin Berita'
                 : isOperatorSeksi
                 ? ` & Konsol Operator ${myVerifiedEmployee.assignedUnitTitle || 'Seksi'}`
                 : ''
@@ -857,10 +1158,16 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
         isNipSession,
         authLoading,
         authError,
+        isRealSuperAdmin,
+        isSimulatingRole,
+        viewAsConfig,
+        setViewAsConfig,
+        resetViewAs,
         isAdmin,
         operatorRole,
         isOperatorPtsp,
         isOperatorSeksi,
+        isAdminBerita,
         isPimpinan,
         assignedUnitId,
         assignedUnitTitle,
@@ -872,6 +1179,9 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
         hasGoogleProvider,
         myUserProfile,
         isRegisteredGoogleVisitor,
+        guestVisitor,
+        isOccasionalGuest,
+        portalConfig,
         accountTier,
         newsArticles,
         cloudNewsArticles,
@@ -896,6 +1206,8 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
         signInWithGoogle,
         signInPublicWithEmail: handleSignInPublicWithEmail,
         registerPublicWithEmail: handleRegisterPublicWithEmail,
+        checkInOccasionalGuest,
+        clearGuestVisitor,
         signInSuperAdminWithEmail: handleSignInSuperAdminWithEmail,
         signInOperatorWithNip: handleSignInOperatorWithNip,
         signInWithNip,

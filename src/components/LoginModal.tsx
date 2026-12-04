@@ -131,11 +131,19 @@ export function LoginModal() {
     signInWithGoogle,
     signInPublicWithEmail,
     registerPublicWithEmail,
+    checkInOccasionalGuest,
+    portalConfig,
     signInWithNip,
     registerWithNip,
     authError,
     clearAuthError,
   } = useAuthRole();
+
+  const [publicSubMode, setPublicSubMode] = useState<'akun' | 'tamu'>('akun');
+  const [guestName, setGuestName] = useState('');
+  const [guestOrigin, setGuestOrigin] = useState('');
+  const [guestPhone, setGuestPhone] = useState('');
+  const [guestPurpose, setGuestPurpose] = useState('Konsultasi / Pengajuan Layanan PTSP');
 
   const [publicEmailMode, setPublicEmailMode] = useState<'login' | 'register'>('login');
   const [publicName, setPublicName] = useState('');
@@ -177,7 +185,7 @@ export function LoginModal() {
     clearAuthError();
     setCopiedHost(false);
     refreshCaptcha();
-  }, [loginModalOpen, loginModalTab, employeeMode, publicEmailMode, refreshCaptcha]);
+  }, [loginModalOpen, loginModalTab, employeeMode, publicEmailMode, publicSubMode, refreshCaptcha]);
 
   useEffect(() => {
     if (!loginModalOpen) return;
@@ -196,6 +204,39 @@ export function LoginModal() {
     setBusy(true);
     try {
       await signInWithGoogle();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleOccasionalGuestSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalError('');
+    setPublicSuccessMsg('');
+    clearAuthError();
+
+    if (!portalConfig.allowOccasionalGuest) {
+      setLocalError(
+        'Check-in tamu sesekali sedang dinonaktifkan oleh Super Admin. Silakan masuk dengan Akun Google atau Email.'
+      );
+      return;
+    }
+    if (guestName.trim().length < 2 || guestOrigin.trim().length < 2) {
+      setLocalError('Mohon isi Nama Lengkap dan Asal Instansi/Alamat Anda.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await checkInOccasionalGuest({
+        fullName: guestName.trim(),
+        originOrUnit: guestOrigin.trim(),
+        phone: guestPhone.trim() || undefined,
+        purpose: guestPurpose.trim() || 'Layanan Umum PTSP',
+      });
+    } catch (err) {
+      setLocalError(
+        err instanceof Error ? err.message : 'Gagal mencatat buku tamu pengunjung.'
+      );
     } finally {
       setBusy(false);
     }
@@ -524,168 +565,282 @@ export function LoginModal() {
 
           {loginModalTab === 'google' ? (
             <div className="space-y-4">
-              <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-900 p-3.5 space-y-1.5">
-                <p className="text-xs font-extrabold text-emerald-900 dark:text-emerald-300">
-                  Akun Masyarakat & Pengguna Rutin PTSP
-                </p>
-                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Dengan login, riwayat berkas pengajuan PTSP (Bidang A–E), riwayat unduhan
-                  dokumen, serta <strong>lonceng notifikasi pesan petugas</strong> akan aktif
-                  otomatis.
-                </p>
+              {/* Public Mode Switcher: Google/Email vs Occasional Guest Check-in */}
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setPublicSubMode('akun')}
+                  className={`py-2 px-2.5 rounded-lg text-[11px] font-extrabold transition-colors ${
+                    publicSubMode === 'akun'
+                      ? 'bg-emerald-700 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-900'
+                  }`}
+                >
+                  Akun Google / Email
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPublicSubMode('tamu')}
+                  className={`py-2 px-2.5 rounded-lg text-[11px] font-extrabold transition-colors ${
+                    publicSubMode === 'tamu'
+                      ? 'bg-teal-700 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-900'
+                  }`}
+                >
+                  Pengunjung Sesekali
+                </button>
               </div>
 
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleGoogleLogin()}
-                className="w-full py-2.5 px-4 rounded-xl bg-white dark:bg-slate-950 hover:bg-slate-50 dark:hover:bg-slate-800 border-2 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-sm font-bold flex items-center justify-center gap-3 shadow-xs transition-colors disabled:opacity-60"
-              >
-                <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                  <path
-                    fill="#EA4335"
-                    d="M12 5.04c1.64 0 3.11.56 4.27 1.66l3.2-3.2C17.53 1.7 14.96.6 12 .6 7.42.6 3.48 3.23 1.56 7.06l3.73 2.9C6.17 7.1 8.85 5.04 12 5.04z"
-                  />
-                  <path
-                    fill="#4285F4"
-                    d="M23.49 12.27c0-.79-.07-1.55-.2-2.27H12v4.51h6.47c-.28 1.49-1.12 2.75-2.39 3.6l3.71 2.88c2.17-2 3.7-4.95 3.7-8.72z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M5.29 14.04A6.98 6.98 0 0 1 4.92 12c0-.71.13-1.4.37-2.04L1.56 7.06A11.4 11.4 0 0 0 .4 12c0 1.84.44 3.58 1.16 5.14l3.73-3.1z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M12 23.4c3.08 0 5.66-1.02 7.55-2.77l-3.71-2.88c-1.03.69-2.34 1.11-3.84 1.11-3.15 0-5.83-2.13-6.71-5.01l-3.73 3.1C3.48 20.77 7.42 23.4 12 23.4z"
-                  />
-                </svg>
-                <span>{busy ? 'Menghubungkan ke Google...' : 'Masuk dengan Akun Google'}</span>
-              </button>
+              {publicSubMode === 'tamu' ? (
+                <form onSubmit={(e) => void handleOccasionalGuestSubmit(e)} className="space-y-3">
+                  <div className="rounded-xl bg-teal-50/75 dark:bg-teal-950/35 border border-teal-200/80 dark:border-teal-900 p-3.5 space-y-1">
+                    <p className="text-xs font-extrabold text-teal-900 dark:text-teal-300">
+                      Buku Tamu Pengunjung Layanan Sesekali
+                    </p>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                      Bagi masyarakat yang hanya berkunjung sesekali tanpa login Google, cukup isi
+                      identitas singkat di bawah — kehadiran Anda tercatat otomatis pada{' '}
+                      <strong>Buku Tamu PTSP</strong> dan akses layanan umum A–E langsung dibuka.
+                    </p>
+                  </div>
 
-              <div className="relative flex items-center py-0.5">
-                <div className="flex-grow border-t border-slate-200 dark:border-slate-800" />
-                <span className="shrink mx-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">
-                  atau gunakan Email &amp; Kata Sandi
-                </span>
-                <div className="flex-grow border-t border-slate-200 dark:border-slate-800" />
-              </div>
+                  {!portalConfig.allowOccasionalGuest && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 p-3 text-xs text-amber-800 dark:text-amber-300">
+                      Mode pengunjung sesekali sedang dinonaktifkan sementara. Silakan masuk dengan
+                      Akun Google atau Email.
+                    </div>
+                  )}
 
-              <form onSubmit={(e) => void handlePublicEmailSubmit(e)} className="space-y-3">
-                {publicEmailMode === 'register' && (
                   <div>
                     <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Nama Lengkap *
+                      Nama Lengkap Pengunjung *
                     </label>
                     <input
                       type="text"
                       required
-                      value={publicName}
-                      onChange={(e) => setPublicName(e.target.value)}
-                      placeholder="Contoh: Budi Santoso"
-                      className="w-full px-3.5 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 rounded-lg focus:outline-none focus:border-emerald-700"
+                      disabled={!portalConfig.allowOccasionalGuest}
+                      value={guestName}
+                      onChange={(e) => setGuestName(e.target.value)}
+                      placeholder="Contoh: H. Ahmad Subekti"
+                      className="w-full px-3.5 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 rounded-lg focus:outline-none focus:border-teal-700"
                     />
                   </div>
-                )}
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Alamat Email *
-                  </label>
-                  <div className="relative">
-                    <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="email"
-                      required
-                      value={publicEmail}
-                      onChange={(e) => setPublicEmail(e.target.value)}
-                      placeholder="nama@gmail.com"
-                      className="w-full pl-9 pr-3.5 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 rounded-lg focus:outline-none focus:border-emerald-700"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Asal Kecamatan / Instansi *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        disabled={!portalConfig.allowOccasionalGuest}
+                        value={guestOrigin}
+                        onChange={(e) => setGuestOrigin(e.target.value)}
+                        placeholder="Puruk Cahu / Masjid / Madrasah"
+                        className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 rounded-lg focus:outline-none focus:border-teal-700"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        No. HP / WhatsApp (Opsional)
+                      </label>
+                      <input
+                        type="tel"
+                        disabled={!portalConfig.allowOccasionalGuest}
+                        value={guestPhone}
+                        onChange={(e) => setGuestPhone(e.target.value)}
+                        placeholder="08xxxxxxxxxx"
+                        className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 rounded-lg focus:outline-none focus:border-teal-700"
+                      />
+                    </div>
                   </div>
-                </div>
 
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                      {publicEmailMode === 'login'
-                        ? 'Kata Sandi *'
-                        : 'Buat Kata Sandi (Min. 8 Karakter, Huruf & Angka) *'}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Keperluan Layanan *
                     </label>
-                    {publicEmailMode === 'login' && (
-                      <button
-                        type="button"
-                        disabled={resetBusy}
-                        onClick={() => void handlePublicPasswordReset()}
-                        className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-60"
-                      >
-                        {resetBusy ? 'Mengirim...' : 'Lupa Kata Sandi?'}
-                      </button>
-                    )}
-                  </div>
-                  <div className="relative">
                     <input
-                      type={showPublicPassword ? 'text' : 'password'}
+                      type="text"
                       required
-                      minLength={6}
-                      value={publicPassword}
-                      onChange={(e) => setPublicPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className="w-full pl-3.5 pr-10 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 rounded-lg focus:outline-none focus:border-emerald-700"
+                      disabled={!portalConfig.allowOccasionalGuest}
+                      value={guestPurpose}
+                      onChange={(e) => setGuestPurpose(e.target.value)}
+                      placeholder="Konsultasi PTSP / Legalisir / Rekomendasi..."
+                      className="w-full px-3.5 py-2 text-xs border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 rounded-lg focus:outline-none focus:border-teal-700"
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowPublicPassword((prev) => !prev)}
-                      aria-label={showPublicPassword ? 'Sembunyikan sandi' : 'Tampilkan sandi'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1"
-                    >
-                      {showPublicPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
                   </div>
-                </div>
 
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="w-full py-2.5 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors"
-                >
-                  {publicEmailMode === 'login' ? (
-                    <>
-                      <Lock className="w-3.5 h-3.5" />
-                      <span>{busy ? 'Memeriksa Akun...' : 'Masuk dengan Email'}</span>
-                    </>
-                  ) : (
-                    <>
-                      <UserPlus className="w-3.5 h-3.5" />
-                      <span>{busy ? 'Mendaftarkan Akun...' : 'Daftar Akun Masyarakat'}</span>
-                    </>
-                  )}
-                </button>
+                  <button
+                    type="submit"
+                    disabled={busy || !portalConfig.allowOccasionalGuest}
+                    className="w-full py-2.5 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <BadgeCheck className="w-4 h-4" />
+                    <span>{busy ? 'Mencatat Buku Tamu...' : 'Isi Buku Tamu & Akses Layanan Umum'}</span>
+                  </button>
+                </form>
+              ) : (
+                <>
+                  <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-900 p-3.5 space-y-1.5">
+                    <p className="text-xs font-extrabold text-emerald-900 dark:text-emerald-300">
+                      Akun Masyarakat &amp; Pengguna Rutin PTSP
+                    </p>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                      Dengan login Google/Email, <strong>Buku Tamu</strong> tercatat otomatis,
+                      riwayat berkas pengajuan PTSP (Bidang A–E) tersimpan di cloud, serta{' '}
+                      <strong>lonceng notifikasi pesan petugas</strong> aktif otomatis.
+                    </p>
+                  </div>
 
-                <div className="text-center">
-                  {publicEmailMode === 'login' ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleGoogleLogin()}
+                    className="w-full py-2.5 px-4 rounded-xl bg-white dark:bg-slate-950 hover:bg-slate-50 dark:hover:bg-slate-800 border-2 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-sm font-bold flex items-center justify-center gap-3 shadow-xs transition-colors disabled:opacity-60"
+                  >
+                    <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        fill="#EA4335"
+                        d="M12 5.04c1.64 0 3.11.56 4.27 1.66l3.2-3.2C17.53 1.7 14.96.6 12 .6 7.42.6 3.48 3.23 1.56 7.06l3.73 2.9C6.17 7.1 8.85 5.04 12 5.04z"
+                      />
+                      <path
+                        fill="#4285F4"
+                        d="M23.49 12.27c0-.79-.07-1.55-.2-2.27H12v4.51h6.47c-.28 1.49-1.12 2.75-2.39 3.6l3.71 2.88c2.17-2 3.7-4.95 3.7-8.72z"
+                      />
+                      <path
+                        fill="#FBBC05"
+                        d="M5.29 14.04A6.98 6.98 0 0 1 4.92 12c0-.71.13-1.4.37-2.04L1.56 7.06A11.4 11.4 0 0 0 .4 12c0 1.84.44 3.58 1.16 5.14l3.73-3.1z"
+                      />
+                      <path
+                        fill="#34A853"
+                        d="M12 23.4c3.08 0 5.66-1.02 7.55-2.77l-3.71-2.88c-1.03.69-2.34 1.11-3.84 1.11-3.15 0-5.83-2.13-6.71-5.01l-3.73 3.1C3.48 20.77 7.42 23.4 12 23.4z"
+                      />
+                    </svg>
+                    <span>{busy ? 'Menghubungkan ke Google...' : 'Masuk dengan Akun Google'}</span>
+                  </button>
+
+                  <div className="relative flex items-center py-0.5">
+                    <div className="flex-grow border-t border-slate-200 dark:border-slate-800" />
+                    <span className="shrink mx-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                      atau gunakan Email &amp; Kata Sandi
+                    </span>
+                    <div className="flex-grow border-t border-slate-200 dark:border-slate-800" />
+                  </div>
+
+                  <form onSubmit={(e) => void handlePublicEmailSubmit(e)} className="space-y-3">
+                    {publicEmailMode === 'register' && (
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                          Nama Lengkap *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={publicName}
+                          onChange={(e) => setPublicName(e.target.value)}
+                          placeholder="Contoh: Budi Santoso"
+                          className="w-full px-3.5 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 rounded-lg focus:outline-none focus:border-emerald-700"
+                        />
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Alamat Email *
+                      </label>
+                      <div className="relative">
+                        <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="email"
+                          required
+                          value={publicEmail}
+                          onChange={(e) => setPublicEmail(e.target.value)}
+                          placeholder="nama@gmail.com"
+                          className="w-full pl-9 pr-3.5 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 rounded-lg focus:outline-none focus:border-emerald-700"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                          {publicEmailMode === 'login'
+                            ? 'Kata Sandi *'
+                            : 'Buat Kata Sandi (Min. 8 Karakter, Huruf & Angka) *'}
+                        </label>
+                        {publicEmailMode === 'login' && (
+                          <button
+                            type="button"
+                            disabled={resetBusy}
+                            onClick={() => void handlePublicPasswordReset()}
+                            className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-60"
+                          >
+                            {resetBusy ? 'Mengirim...' : 'Lupa Kata Sandi?'}
+                          </button>
+                        )}
+                      </div>
+                      <div className="relative">
+                        <input
+                          type={showPublicPassword ? 'text' : 'password'}
+                          required
+                          minLength={6}
+                          value={publicPassword}
+                          onChange={(e) => setPublicPassword(e.target.value)}
+                          placeholder="••••••••"
+                          className="w-full pl-3.5 pr-10 py-2 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 rounded-lg focus:outline-none focus:border-emerald-700"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPublicPassword((prev) => !prev)}
+                          aria-label={showPublicPassword ? 'Sembunyikan sandi' : 'Tampilkan sandi'}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1"
+                        >
+                          {showPublicPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+
                     <button
-                      type="button"
-                      onClick={() => setPublicEmailMode('register')}
-                      className="text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:underline"
+                      type="submit"
+                      disabled={busy}
+                      className="w-full py-2.5 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors"
                     >
-                      Belum punya akun? Daftar Akun Masyarakat Baru
+                      {publicEmailMode === 'login' ? (
+                        <>
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>{busy ? 'Memeriksa Akun...' : 'Masuk dengan Email'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <UserPlus className="w-3.5 h-3.5" />
+                          <span>{busy ? 'Mendaftarkan Akun...' : 'Daftar Akun Masyarakat'}</span>
+                        </>
+                      )}
                     </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setPublicEmailMode('login')}
-                      className="text-xs font-bold text-slate-600 dark:text-slate-400 hover:underline"
-                    >
-                      ← Sudah punya akun? Kembali ke Login Email
-                    </button>
-                  )}
-                </div>
-              </form>
 
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed text-center pt-1 border-t border-slate-200 dark:border-slate-800">
-                Untuk mengakses dan mengajukan layanan PTSP, silakan login menggunakan Akun
-                Masyarakat (Google/Email) atau tab Login Pegawai (NIP).
-              </p>
+                    <div className="text-center">
+                      {publicEmailMode === 'login' ? (
+                        <button
+                          type="button"
+                          onClick={() => setPublicEmailMode('register')}
+                          className="text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:underline"
+                        >
+                          Belum punya akun? Daftar Akun Masyarakat Baru
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setPublicEmailMode('login')}
+                          className="text-xs font-bold text-slate-600 dark:text-slate-400 hover:underline"
+                        >
+                          ← Sudah punya akun? Kembali ke Login Email
+                        </button>
+                      )}
+                    </div>
+                  </form>
+                </>
+              )}
             </div>
           ) : (
             <form onSubmit={(e) => void handleNipSubmit(e)} className="space-y-3.5">

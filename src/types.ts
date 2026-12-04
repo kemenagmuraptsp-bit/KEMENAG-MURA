@@ -51,11 +51,22 @@ export interface LeadershipQuote {
   paragraphs: string[];
 }
 
+export type SatkerClassification =
+  | 'Umum'
+  | 'Sekretariat'
+  | 'Bimas Islam'
+  | 'Pendidikan Madrasah'
+  | 'Bimas Hindu'
+  | 'Bimas Kristen'
+  | 'Penyelenggara Zakat & Wakaf'
+  | 'Kepegawaian';
+
 export interface NewsArticle {
   id: string;
   slug: string;
   title: string;
   category: string;
+  satkerClassification?: SatkerClassification;
   section: 'hari-ini' | 'kegiatan' | 'nasional' | 'terpopuler';
   date: string;
   readTime: string;
