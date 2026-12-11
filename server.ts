@@ -26,7 +26,11 @@ interface FirebaseAppletConfig {
 
 function loadFirebaseAppletConfig(): FirebaseAppletConfig | null {
   try {
-    const configPath = path.resolve(__dirname, 'firebase-applet-config.json');
+    const configPath = [
+      path.resolve(__dirname, 'firebase-applet-config.json'),
+      path.resolve(process.cwd(), 'firebase-applet-config.json'),
+    ].find((candidate) => fs.existsSync(candidate));
+    if (!configPath) return null;
     const raw = fs.readFileSync(configPath, 'utf-8');
     const parsed = JSON.parse(raw) as Partial<FirebaseAppletConfig>;
     if (parsed.projectId && parsed.apiKey) {
@@ -161,9 +165,10 @@ function sanitizeSafePortalUrl(rawUrl: unknown): string {
 /* -------------------------------------------------------------------------- */
 
 function getSmtpEncryptionKey(): Buffer {
-  const seed =
-    process.env.SMTP_CONFIG_SECRET?.trim() ||
-    `${FIREBASE_CONFIG?.projectId || 'kemenag-mura'}:${FIREBASE_CONFIG?.appId || 'ptsp'}:smtp-v1`;
+  const seed = process.env.SMTP_CONFIG_SECRET?.trim();
+  if (!seed || seed.length < 32) {
+    throw new Error('Atur SMTP_CONFIG_SECRET minimal 32 karakter acak pada environment server sebelum menyimpan Sandi Aplikasi SMTP.');
+  }
   const salt = `kemenag-mura-smtp-salt:${FIREBASE_CONFIG?.firestoreDatabaseId || 'default'}`;
   return crypto.scryptSync(seed, salt, 32);
 }
@@ -217,13 +222,13 @@ interface StoredSmtpDoc {
 
 const DEFAULT_STORED_SMTP_DOC: StoredSmtpDoc = {
   enabled: false,
-  host: '',
+  host: 'smtp.gmail.com',
   port: 587,
   secure: false,
-  user: '',
+  user: SUPER_ADMIN_EMAIL,
   encryptedPass: '',
   fromName: 'PTSP Kemenag Kab. Murung Raya',
-  fromEmail: 'murungraya@kemenag.go.id',
+  fromEmail: SUPER_ADMIN_EMAIL,
   lastTestStatus: 'untested',
   lastTestedAtLabel: '',
   lastTestMessage: '',
@@ -280,7 +285,7 @@ function parseFirestoreSmtpDoc(raw: unknown): StoredSmtpDoc | null {
     user: str('user', ''),
     encryptedPass: str('encryptedPass', ''),
     fromName: str('fromName', 'PTSP Kemenag Kab. Murung Raya'),
-    fromEmail: str('fromEmail', 'murungraya@kemenag.go.id'),
+    fromEmail: str('fromEmail', SUPER_ADMIN_EMAIL),
     lastTestStatus,
     lastTestedAtLabel: str('lastTestedAtLabel', ''),
     lastTestMessage: str('lastTestMessage', ''),
@@ -574,7 +579,7 @@ function buildPublicSmtpResponse(doc: StoredSmtpDoc | null) {
   };
 }
 
-async function startServer() {
+export function createApiApp() {
   const app = express();
   app.set('trust proxy', true);
   app.disable('x-powered-by');
@@ -773,6 +778,8 @@ async function startServer() {
         });
       }
 
+      // Validate encryption readiness before transmitting or persisting a new credential.
+      if (rawPass) getSmtpEncryptionKey();
       const testedAtLabel = formatNowId();
       const safeFromName = fromName.replace(/["\r\n]/g, '');
 
@@ -781,6 +788,7 @@ async function startServer() {
           host,
           port,
           secure,
+          requireTLS: !secure,
           auth: {
             user,
             pass: resolvedPass,
@@ -1056,6 +1064,7 @@ async function startServer() {
         host: smtp.host,
         port: smtp.port,
         secure: smtp.secure,
+        requireTLS: !smtp.secure,
         auth: {
           user: smtp.user,
           pass: smtp.pass,
@@ -1183,6 +1192,14 @@ async function startServer() {
     }
   });
 
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'Endpoint API tidak ditemukan.' });
+  });
+  return app;
+}
+
+async function startServer() {
+  const app = createApiApp();
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -1203,4 +1220,7 @@ async function startServer() {
   });
 }
 
-void startServer();
+// Importing the API from a Vercel Function must not start a listening server.
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  void startServer();
+}
