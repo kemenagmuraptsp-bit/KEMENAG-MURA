@@ -22,13 +22,32 @@ import {
   sanitizeDownloadFileName,
 } from '@/src/utils/security';
 
+import {
+  getSubServiceRequirementConfigs,
+  type RequirementFileType,
+  type RequirementUploadConfig,
+} from '@/src/types';
+
 interface RequirementUploadSectionProps {
   requirements: string[];
+  requirementConfigs?: RequirementUploadConfig[];
   attachmentsByIndex: Record<number, TicketAttachmentDraft>;
   onChangeAttachment: (index: number, attachment: TicketAttachmentDraft | null) => void;
   isSignedIn: boolean;
   onRequestLogin?: () => void;
   title?: string;
+}
+
+function getAcceptAttribute(allowedTypes: RequirementFileType): string {
+  if (allowedTypes === 'pdf_only') return 'application/pdf';
+  if (allowedTypes === 'image_only') return 'image/jpeg,image/png,image/webp';
+  return 'application/pdf,image/jpeg,image/png,image/webp';
+}
+
+function getAllowedTypeLabel(allowedTypes: RequirementFileType): string {
+  if (allowedTypes === 'pdf_only') return 'Hanya PDF';
+  if (allowedTypes === 'image_only') return 'Hanya Gambar (JPG/PNG/WEBP)';
+  return 'PDF / Gambar (JPG/PNG/WEBP)';
 }
 
 export function TicketAttachmentPreviewModal({
@@ -146,6 +165,7 @@ export function TicketAttachmentPreviewModal({
 
 export function RequirementUploadSection({
   requirements,
+  requirementConfigs,
   attachmentsByIndex,
   onChangeAttachment,
   isSignedIn,
@@ -157,18 +177,27 @@ export function RequirementUploadSection({
   const [uploadError, setUploadError] = useState('');
   const [previewAttachment, setPreviewAttachment] = useState<TicketAttachmentDraft | null>(null);
 
+  const configs = useMemo(
+    () => getSubServiceRequirementConfigs({ requirements, requirementConfigs }),
+    [requirements, requirementConfigs]
+  );
+
   const uploadedCount = Object.keys(attachmentsByIndex).length;
+  const requiredCount = configs.filter((c) => c.required).length;
 
   const handleFilePicked = async (
     idx: number,
-    reqLabel: string,
+    cfg: RequirementUploadConfig,
     file: File | undefined
   ) => {
     if (!file) return;
     setUploadError('');
     setProcessingIndex(idx);
     try {
-      const prepared = await prepareRequirementAttachmentFile(file, idx, reqLabel);
+      const prepared = await prepareRequirementAttachmentFile(file, idx, cfg.label, {
+        allowedTypes: cfg.allowedTypes,
+        maxSizeKb: cfg.maxSizeKb,
+      });
       onChangeAttachment(idx, prepared);
     } catch (err) {
       setUploadError(
@@ -188,12 +217,13 @@ export function RequirementUploadSection({
             <span>{title}</span>
           </h5>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-            Unggah berkas persyaratan (PDF maks 560 KB atau Foto JPG/PNG/WEBP kompresi otomatis)
-            sebelum mengajukan layanan agar dapat diverifikasi Operator PTSP &amp; Seksi.
+            Unggah berkas sesuai format dan batas ukuran masing-masing persyaratan di bawah
+            {requiredCount > 0 ? ` (${requiredCount} berkas berstatus Wajib)` : ''} agar dapat
+            diverifikasi Operator PTSP &amp; Seksi.
           </p>
         </div>
         <span className="font-mono-tabular text-[11px] font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-2.5 py-1 rounded-lg">
-          {uploadedCount} / {requirements.length} berkas siap kirim
+          {uploadedCount} / {configs.length} berkas siap kirim
         </span>
       </div>
 
@@ -223,7 +253,7 @@ export function RequirementUploadSection({
       )}
 
       <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden bg-slate-50/50 dark:bg-slate-950/50">
-        {requirements.map((reqLabel, idx) => {
+        {configs.map((cfg, idx) => {
           const att = attachmentsByIndex[idx];
           const isBusy = processingIndex === idx;
           const inputId = `${uid}-req-${idx}`;
@@ -233,13 +263,31 @@ export function RequirementUploadSection({
               key={idx}
               className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900/60"
             >
-              <div className="min-w-0 space-y-1 flex-1">
+              <div className="min-w-0 space-y-1.5 flex-1">
                 <div className="flex items-start gap-2 text-xs">
                   <span className="font-mono-tabular font-bold text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5">
                     0{idx + 1}.
                   </span>
                   <span className="font-medium text-slate-800 dark:text-slate-200 leading-relaxed">
-                    {reqLabel}
+                    {cfg.label}
+                  </span>
+                </div>
+
+                <div className="pl-6 flex flex-wrap items-center gap-1.5 text-[10px]">
+                  <span
+                    className={`px-1.5 py-0.5 rounded font-bold uppercase tracking-wide ${
+                      cfg.required
+                        ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
+                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                    }`}
+                  >
+                    {cfg.required ? 'Wajib Diunggah' : 'Opsional'}
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300 font-semibold">
+                    {getAllowedTypeLabel(cfg.allowedTypes)}
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 font-mono-tabular font-semibold">
+                    Maks. {cfg.maxSizeKb} KB
                   </span>
                 </div>
 
@@ -295,11 +343,11 @@ export function RequirementUploadSection({
                 <input
                   id={inputId}
                   type="file"
-                  accept="application/pdf,image/jpeg,image/png,image/webp"
+                  accept={getAcceptAttribute(cfg.allowedTypes)}
                   className="sr-only"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
-                    void handleFilePicked(idx, reqLabel, file);
+                    void handleFilePicked(idx, cfg, file);
                     e.target.value = '';
                   }}
                 />

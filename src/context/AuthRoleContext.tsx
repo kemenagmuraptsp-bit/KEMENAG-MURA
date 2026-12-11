@@ -12,6 +12,7 @@ import {
   mapFirebaseAuthError,
   mergeInformasiUnits,
   mergeNewsArticles,
+  mergeServiceUnits,
   recordGuestbookEntry,
   registerEmployeeNipRequest,
   registerPublicWithEmail,
@@ -23,17 +24,21 @@ import {
   signOutGoogle,
   subscribeAllEmployeeRequests,
   subscribeInfoSectionData,
+  subscribeInfoUnitConfigs,
   subscribeMyEmployeeRequest,
   subscribeMyUserProfile,
   subscribeMyVerifiedEmployee,
   subscribeNewsArticles,
   subscribePortalSystemConfig,
   subscribePtspTickets,
+  subscribeServiceUnitConfigs,
   upsertGoogleUserProfile,
   type AccountTier,
   type CloudInfoSectionRecord,
+  type CloudInfoUnitConfigRecord,
   type CloudNewsArticleRecord,
   type CloudPtspTicketRecord,
+  type CloudServiceUnitConfigRecord,
   type EmployeeOperatorRole,
   type EmployeeRequestRecord,
   type EmployeeUnitCategory,
@@ -44,9 +49,9 @@ import {
   type UserProfileRecord,
   type VerifiedEmployeeRecord,
 } from '@/src/firebase';
-import { NEWS_ARTICLES } from '@/src/data/kemenagData';
+import { NEWS_ARTICLES, SERVICE_UNITS } from '@/src/data/kemenagData';
 import { INFORMASI_UNITS, type InformasiUnitConfig } from '@/src/data/informasiData';
-import type { NewsArticle } from '@/src/types';
+import type { NewsArticle, ServiceUnit } from '@/src/types';
 
 export type SuperAdminViewAsRole =
   | 'super_admin'
@@ -135,8 +140,11 @@ interface AuthRoleContextValue {
   accountTier: AccountTier | 'tamu';
   newsArticles: NewsArticle[];
   cloudNewsArticles: CloudNewsArticleRecord[];
+  serviceUnits: ServiceUnit[];
+  cloudServiceUnitConfigs: CloudServiceUnitConfigRecord[];
   infoUnits: InformasiUnitConfig[];
   cloudInfoSections: CloudInfoSectionRecord[];
+  cloudInfoUnitConfigs: CloudInfoUnitConfigRecord[];
   loginModalOpen: boolean;
   loginModalTab: 'google' | 'pegawai';
   loginModalPrompt: string;
@@ -259,7 +267,13 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
   const [myOrAllTickets, setMyOrAllTickets] = useState<CloudPtspTicketRecord[]>([]);
   const [adminPendingRequests, setAdminPendingRequests] = useState<EmployeeRequestRecord[]>([]);
   const [cloudNewsArticles, setCloudNewsArticles] = useState<CloudNewsArticleRecord[]>([]);
+  const [cloudServiceUnitConfigs, setCloudServiceUnitConfigs] = useState<
+    CloudServiceUnitConfigRecord[]
+  >([]);
   const [cloudInfoSections, setCloudInfoSections] = useState<CloudInfoSectionRecord[]>([]);
+  const [cloudInfoUnitConfigs, setCloudInfoUnitConfigs] = useState<
+    CloudInfoUnitConfigRecord[]
+  >([]);
   const [portalConfig, setPortalConfig] = useState<PortalSystemConfigRecord>(DEFAULT_PORTAL_CONFIG);
   const [viewAsConfig, setViewAsConfigState] = useState<SuperAdminViewAsConfig>(() =>
     loadSessionViewAs()
@@ -373,9 +387,14 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
     [cloudNewsArticles]
   );
 
+  const serviceUnits = useMemo(
+    () => mergeServiceUnits(SERVICE_UNITS, cloudServiceUnitConfigs),
+    [cloudServiceUnitConfigs]
+  );
+
   const infoUnits = useMemo(
-    () => mergeInformasiUnits(INFORMASI_UNITS, cloudInfoSections),
-    [cloudInfoSections]
+    () => mergeInformasiUnits(INFORMASI_UNITS, cloudInfoSections, cloudInfoUnitConfigs),
+    [cloudInfoSections, cloudInfoUnitConfigs]
   );
 
   useEffect(() => {
@@ -385,10 +404,22 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
         // Fallback smoothly to static NEWS_ARTICLES on transient connectivity failure
       }
     );
+    const unsubServices = subscribeServiceUnitConfigs(
+      (rows) => setCloudServiceUnitConfigs(rows),
+      () => {
+        // Fallback smoothly to static SERVICE_UNITS on transient connectivity failure
+      }
+    );
     const unsubInfo = subscribeInfoSectionData(
       (rows) => setCloudInfoSections(rows),
       () => {
         // Fallback smoothly to default INFORMASI_UNITS on transient connectivity failure
+      }
+    );
+    const unsubInfoUnitCfgs = subscribeInfoUnitConfigs(
+      (rows) => setCloudInfoUnitConfigs(rows),
+      () => {
+        // Fallback smoothly to default INFORMASI_UNITS metadata
       }
     );
     const unsubPortalCfg = subscribePortalSystemConfig(
@@ -399,7 +430,9 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
     );
     return () => {
       unsubNews();
+      unsubServices();
       unsubInfo();
+      unsubInfoUnitCfgs();
       unsubPortalCfg();
     };
   }, []);
@@ -956,7 +989,7 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
       const tone: PortalNotification['tone'] =
         t.status === 'TTE Sah (Selesai)' || t.status === 'Selesai'
           ? 'emerald'
-          : t.status === 'Ditolak PTSP'
+          : t.status === 'Ditolak PTSP' || t.status === 'Ditolak Seksi'
           ? 'rose'
           : t.status === 'Perlu Revisi' || t.status === 'Menunggu Berkas'
           ? 'amber'
@@ -969,6 +1002,8 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
           ? `Permohonan ${t.serviceTitle} telah selesai dan disahkan TTE.`
           : t.status === 'Ditolak PTSP'
           ? `Permohonan ${t.serviceTitle} ditolak oleh petugas PTSP.`
+          : t.status === 'Ditolak Seksi'
+          ? `Permohonan ${t.serviceTitle} ditolak/dikembalikan oleh ${t.dispatchedUnitTitle || 'Admin Seksi'}. Klik tombol Perbaikan pada riwayat tiket untuk memperbaiki berkas.`
           : t.status === 'Diterima PTSP'
           ? `Tiket ${t.serviceTitle} telah diterima petugas PTSP dan siap didisposisikan.`
           : t.status === 'Disposisi ke Seksi'
@@ -1185,8 +1220,11 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
         accountTier,
         newsArticles,
         cloudNewsArticles,
+        serviceUnits,
+        cloudServiceUnitConfigs,
         infoUnits,
         cloudInfoSections,
+        cloudInfoUnitConfigs,
         loginModalOpen,
         loginModalTab,
         loginModalPrompt,

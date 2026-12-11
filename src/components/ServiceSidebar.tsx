@@ -45,7 +45,6 @@ import {
   X,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { SERVICE_UNITS } from '@/src/data/kemenagData';
 import { ServiceUnit, SubService } from '@/src/types';
 import { useAuthRole } from '@/src/context/AuthRoleContext';
 
@@ -135,14 +134,15 @@ export function ServiceSidebar({
   onSelect,
   onSelectUnit,
 }: ServiceSidebarProps) {
-  const { isVerifiedEmployee, isVerifiedKuaEmployee, isMasyarakatLogin } = useAuthRole();
+  const { isVerifiedEmployee, isVerifiedKuaEmployee, isMasyarakatLogin, serviceUnits } =
+    useAuthRole();
   const availableUnits = isMasyarakatLogin
-    ? SERVICE_UNITS.filter((u) => u.id !== 'kepegawaian')
-    : SERVICE_UNITS;
+    ? serviceUnits.filter((u) => u.id !== 'kepegawaian')
+    : serviceUnits;
 
   const [filterText, setFilterText] = useState('');
   const [expandedUnitIds, setExpandedUnitIds] = useState<string[]>([
-    selectedUnitId || availableUnits[0].id,
+    selectedUnitId || availableUnits[0]?.id || '',
   ]);
 
   useEffect(() => {

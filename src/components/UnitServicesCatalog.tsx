@@ -16,7 +16,13 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { PTSPTicket, ServiceTemplate, ServiceUnit, SubService } from '@/src/types';
+import {
+  getSubServiceRequirementConfigs,
+  PTSPTicket,
+  ServiceTemplate,
+  ServiceUnit,
+  SubService,
+} from '@/src/types';
 import { useAuthRole } from '@/src/context/AuthRoleContext';
 import { createCloudPtspTicket, type TicketAttachmentDraft } from '@/src/firebase';
 import { SelfServiceInfoWorkspace } from '@/src/components/SelfServiceInfoWorkspace';
@@ -211,6 +217,19 @@ export function UnitServicesCatalog({
     }
     if (!applicantName.trim() || phone.trim().length < 8) {
       setFormError('Mohon lengkapi nama pemohon dan nomor WhatsApp aktif.');
+      return;
+    }
+
+    const reqConfigs = getSubServiceRequirementConfigs(sub);
+    const missingRequired = reqConfigs.filter(
+      (cfg, idx) => cfg.required && !attachmentsByReq[idx]
+    );
+    if (missingRequired.length > 0) {
+      setFormError(
+        `Mohon unggah berkas wajib berikut terlebih dahulu: ${missingRequired
+          .map((c) => c.label)
+          .join('; ')}.`
+      );
       return;
     }
     setFormError('');
@@ -606,6 +625,7 @@ export function UnitServicesCatalog({
 
             <RequirementUploadSection
               requirements={sub.requirements}
+              requirementConfigs={sub.requirementConfigs}
               attachmentsByIndex={attachmentsByReq}
               onChangeAttachment={(idx, att) =>
                 setAttachmentsByReq((prev) => {
@@ -645,6 +665,7 @@ export function UnitServicesCatalog({
             <RequirementUploadSection
               title="Kelengkapan & Unggah Berkas Persyaratan"
               requirements={sub.requirements}
+              requirementConfigs={sub.requirementConfigs}
               attachmentsByIndex={attachmentsByReq}
               onChangeAttachment={(idx, att) =>
                 setAttachmentsByReq((prev) => {

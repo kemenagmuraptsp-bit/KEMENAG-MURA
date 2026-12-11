@@ -72,6 +72,7 @@ export function Footer({ onNavigate }: FooterProps) {
                 { id: 'beranda' as PageView, label: 'Beranda' },
                 { id: 'profil' as PageView, label: 'Profil & Visi Misi' },
                 { id: 'layanan' as PageView, label: 'Katalog Layanan PTSP' },
+                { id: 'verifikasi-tte' as PageView, label: 'Verifikasi Keaslian TTE (QR)' },
                 { id: 'berita' as PageView, label: 'Berita & Media Center' },
                 { id: 'galeri' as PageView, label: 'Galeri Dokumentasi' },
                 { id: 'ppid' as PageView, label: 'PPID & Informasi Publik' },
@@ -147,7 +148,7 @@ export function Footer({ onNavigate }: FooterProps) {
               </div>
               <div className="flex items-start gap-2.5">
                 <Mail className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <span className="min-w-0 break-all sm:break-normal">{OFFICE_INFO.email} · {OFFICE_INFO.ptspEmail}</span>
+                <span className="min-w-0 break-all sm:break-normal">{OFFICE_INFO.email}</span>
               </div>
               <div className="flex items-center gap-2.5">
                 <Phone className="w-4 h-4 text-emerald-400 shrink-0" />

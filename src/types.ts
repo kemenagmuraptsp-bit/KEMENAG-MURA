@@ -13,7 +13,8 @@ export type PageView =
   | 'sop-ptsp'
   | 'diagram-alur-ptsp'
   | 'panduan-ptsp'
-  | 'inovasi-mura';
+  | 'inovasi-mura'
+  | 'verifikasi-tte';
 
 export interface ServiceTemplate {
   id: string;
@@ -24,15 +25,51 @@ export interface ServiceTemplate {
   contentHtml: string;
 }
 
+export type RequirementFileType = 'pdf_and_image' | 'pdf_only' | 'image_only';
+
+export interface RequirementUploadConfig {
+  label: string;
+  required: boolean;
+  allowedTypes: RequirementFileType;
+  maxSizeKb: number;
+}
+
 export interface SubService {
   id: string;
   title: string;
   sla: string;
   fee: string;
   requirements: string[];
+  requirementConfigs?: RequirementUploadConfig[];
   output: string;
   restrictedScope?: 'pegawai' | 'kua';
+  isDisabled?: boolean;
+  isCustom?: boolean;
   templates?: ServiceTemplate[];
+}
+
+export function getSubServiceRequirementConfigs(
+  sub: Pick<SubService, 'requirements' | 'requirementConfigs'>
+): RequirementUploadConfig[] {
+  if (Array.isArray(sub.requirementConfigs) && sub.requirementConfigs.length > 0) {
+    return sub.requirementConfigs.map((cfg) => ({
+      label: String(cfg.label || '').trim(),
+      required: Boolean(cfg.required),
+      allowedTypes:
+        cfg.allowedTypes === 'pdf_only' ||
+        cfg.allowedTypes === 'image_only' ||
+        cfg.allowedTypes === 'pdf_and_image'
+          ? cfg.allowedTypes
+          : 'pdf_and_image',
+      maxSizeKb: Math.min(700, Math.max(50, Math.round(Number(cfg.maxSizeKb) || 560))),
+    }));
+  }
+  return (sub.requirements || []).map((label) => ({
+    label,
+    required: false,
+    allowedTypes: 'pdf_and_image' as RequirementFileType,
+    maxSizeKb: 560,
+  }));
 }
 
 export interface ServiceUnit {

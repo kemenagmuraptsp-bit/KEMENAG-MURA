@@ -3,7 +3,7 @@ import type { TicketAttachmentMimeType } from '@/src/firebase';
 const SAFE_ATTACHMENT_DATA_URL_REGEX =
   /^data:(application\/pdf|image\/jpeg|image\/png|image\/webp);base64,[A-Za-z0-9+/=]+$/;
 
-const MAX_ATTACHMENT_DATA_URL_LENGTH = 800000;
+const MAX_ATTACHMENT_DATA_URL_LENGTH = 960000;
 
 /**
  * Validates that a URL uses an allowlisted http(s) scheme or safe app-relative path.

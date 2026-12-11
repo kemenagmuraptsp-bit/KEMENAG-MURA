@@ -33,7 +33,14 @@ import {
   type FirestoreSettings,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
-import type { NewsArticle, SatkerClassification } from '@/src/types';
+import type {
+  NewsArticle,
+  RequirementFileType,
+  RequirementUploadConfig,
+  SatkerClassification,
+  ServiceUnit,
+  SubService,
+} from '@/src/types';
 import type {
   InfoMetric,
   InfoOrgNode,
@@ -232,6 +239,34 @@ export interface CloudInfoSectionRecord {
   metrics?: InfoMetric[];
   orgNodes?: InfoOrgNode[];
   footnote?: string;
+  isDeleted?: boolean;
+  updatedByName: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface CloudInfoUnitConfigRecord {
+  id: string;
+  seksiUnitId: SeksiUnitId;
+  infoUnitId: string;
+  title: string;
+  shortTitle: string;
+  description: string;
+  externalUrl?: string;
+  updatedByName: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface CloudServiceUnitConfigRecord {
+  id: string;
+  unitId: SeksiUnitId;
+  code: string;
+  title: string;
+  shortDesc: string;
+  officer: string;
+  subServices: SubService[];
+  subServiceCount: number;
   updatedByName: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
@@ -243,6 +278,7 @@ export type PtspTicketStatus =
   | 'Ditolak PTSP'
   | 'Disposisi ke Seksi'
   | 'Telaah Seksi'
+  | 'Ditolak Seksi'
   | 'Perlu Revisi'
   | 'Siap TTE'
   | 'TTE Sah (Selesai)'
@@ -1470,7 +1506,7 @@ export async function createCloudPtspTicket(params: {
         ALLOWED_ATTACHMENT_MIME_SET.has(att.mimeType) &&
         typeof att.dataUrl === 'string' &&
         att.dataUrl.length >= 20 &&
-        att.dataUrl.length <= 800000 &&
+        att.dataUrl.length <= 960000 &&
         /^data:(application\/pdf|image\/jpeg|image\/png|image\/webp);base64,[A-Za-z0-9+/=]+$/.test(
           att.dataUrl
         )
@@ -1618,6 +1654,7 @@ const VALID_TICKET_STATUSES = new Set<PtspTicketStatus>([
   'Ditolak PTSP',
   'Disposisi ke Seksi',
   'Telaah Seksi',
+  'Ditolak Seksi',
   'Perlu Revisi',
   'Siap TTE',
   'TTE Sah (Selesai)',
@@ -1889,7 +1926,7 @@ export async function ptspVerifyAndDispatchTicket(params: {
 
 export async function seksiInspectAndSendTteTicket(params: {
   ticketId: string;
-  status: 'Telaah Seksi' | 'Perlu Revisi' | 'Menunggu Berkas' | 'Siap TTE';
+  status: 'Telaah Seksi' | 'Ditolak Seksi' | 'Perlu Revisi' | 'Menunggu Berkas' | 'Siap TTE';
   seksiReviewer: string;
   adminNote: string;
   tteLeaderNote?: string;
@@ -1952,6 +1989,130 @@ export async function seksiInspectAndSendTteTicket(params: {
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+}
+
+export async function resubmitRejectedPtspTicket(params: {
+  user: User;
+  ticket: CloudPtspTicketRecord;
+  phone: string;
+  institution?: string;
+  notes?: string;
+  attachments?: TicketAttachmentDraft[];
+}): Promise<PtspTicketStatus> {
+  const { user, ticket, phone, institution = '', notes = '', attachments = [] } = params;
+  if (user.uid !== ticket.userId) {
+    throw new Error('Hanya pemilik pengajuan yang dapat mengirim ulang perbaikan tiket ini.');
+  }
+
+  const cleanPhone = clampStr(phone, 30);
+  if (cleanPhone.length < 6) {
+    throw new Error('Nomor HP/WhatsApp aktif minimal 6 karakter.');
+  }
+
+  const validAttachments = attachments
+    .filter(
+      (att) =>
+        att &&
+        ALLOWED_ATTACHMENT_MIME_SET.has(att.mimeType) &&
+        typeof att.dataUrl === 'string' &&
+        att.dataUrl.length >= 20 &&
+        att.dataUrl.length <= 960000 &&
+        /^data:(application\/pdf|image\/jpeg|image\/png|image\/webp);base64,[A-Za-z0-9+/=]+$/.test(
+          att.dataUrl
+        )
+    )
+    .slice(0, 40);
+
+  const nextStatus: PtspTicketStatus = ticket.dispatchedToSeksi
+    ? 'Disposisi ke Seksi'
+    : 'Diproses Verifikasi';
+  const path = `ptspTickets/${ticket.id}`;
+
+  try {
+    await user.getIdToken();
+    const existingSnap = await getDocs(
+      query(collection(db, 'ptspTickets', ticket.id, 'attachments'), limit(45))
+    );
+    const existingByReq = new Map<number, CloudPtspTicketAttachment[]>();
+    existingSnap.docs.forEach((d) => {
+      const data = d.data();
+      const idx = Number(data.requirementIndex ?? 0);
+      const list = existingByReq.get(idx) ?? [];
+      list.push({
+        id: String(data.id ?? d.id),
+        ticketId: ticket.id,
+        userId: String(data.userId ?? user.uid),
+        requirementIndex: idx,
+        requirementLabel: String(data.requirementLabel ?? ''),
+        fileName: String(data.fileName ?? ''),
+        mimeType: (String(data.mimeType ?? 'application/pdf') as TicketAttachmentMimeType),
+        fileSize: Number(data.fileSize ?? 0),
+        dataUrl: String(data.dataUrl ?? ''),
+        createdAt: (data.createdAt as Timestamp | null) ?? null,
+      });
+      existingByReq.set(idx, list);
+    });
+
+    const newByReq = new Map<number, TicketAttachmentDraft>();
+    validAttachments.forEach((att) => {
+      const safeIdx = Math.max(0, Math.min(40, Math.trunc(att.requirementIndex)));
+      newByReq.set(safeIdx, { ...att, requirementIndex: safeIdx });
+    });
+
+    const keptIndices = new Set<number>();
+    for (const [idx, oldList] of existingByReq.entries()) {
+      const replacement = newByReq.get(idx);
+      const firstOld = oldList[0];
+      const isIdenticalSingle =
+        oldList.length === 1 &&
+        replacement &&
+        firstOld.fileName === clampStr(replacement.fileName, 180, `berkas-${idx + 1}`) &&
+        firstOld.mimeType === replacement.mimeType &&
+        firstOld.dataUrl === replacement.dataUrl;
+
+      if (isIdenticalSingle) {
+        keptIndices.add(idx);
+      } else {
+        for (const oldDoc of oldList) {
+          await deleteDoc(doc(db, 'ptspTickets', ticket.id, 'attachments', oldDoc.id));
+        }
+      }
+    }
+
+    let uploadCounter = 0;
+    for (const [idx, att] of newByReq.entries()) {
+      if (keptIndices.has(idx)) continue;
+      const attId = `att_${idx}_${Date.now()}_${uploadCounter}`;
+      uploadCounter += 1;
+      await setDoc(doc(db, 'ptspTickets', ticket.id, 'attachments', attId), {
+        id: attId,
+        ticketId: ticket.id,
+        userId: user.uid,
+        requirementIndex: idx,
+        requirementLabel: clampStr(att.requirementLabel, 300, `Berkas Persyaratan ${idx + 1}`),
+        fileName: clampStr(att.fileName, 180, `berkas-${idx + 1}`),
+        mimeType: att.mimeType,
+        fileSize: Math.max(1, Math.min(10485760, Math.trunc(att.fileSize || 1))),
+        dataUrl: att.dataUrl,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    await updateDoc(doc(db, 'ptspTickets', ticket.id), {
+      status: nextStatus,
+      phone: cleanPhone,
+      institution: clampStr(institution, 160),
+      notes: clampStr(notes, 1000),
+      uploadedDocsCount: newByReq.size,
+      adminNote:
+        'Perbaikan berkas dan keterangan telah dikirim ulang oleh pemohon. Menunggu pemeriksaan ulang petugas.',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+
+  return nextStatus;
 }
 
 export async function pimpinanEndorseTteTicket(params: {
@@ -2404,6 +2565,7 @@ export function subscribeInfoSectionData(
           metrics: safeParseJsonArray<InfoMetric>(data.metricsJson),
           orgNodes: safeParseJsonArray<InfoOrgNode>(data.orgNodesJson),
           footnote: data.footnote ? String(data.footnote) : undefined,
+          isDeleted: Boolean(data.isDeleted),
           updatedByName: String(data.updatedByName ?? 'Admin'),
           createdAt: (data.createdAt as Timestamp | null) ?? null,
           updatedAt: (data.updatedAt as Timestamp | null) ?? null,
@@ -2432,6 +2594,7 @@ export async function saveInfoSectionData(params: {
   metrics?: InfoMetric[];
   orgNodes?: InfoOrgNode[];
   footnote?: string;
+  isDeleted?: boolean;
   updatedByName: string;
 }): Promise<string> {
   const {
@@ -2447,6 +2610,7 @@ export async function saveInfoSectionData(params: {
     metrics,
     orgNodes,
     footnote,
+    isDeleted,
     updatedByName,
   } = params;
 
@@ -2503,37 +2667,49 @@ export async function saveInfoSectionData(params: {
     updatedAt: serverTimestamp(),
   };
 
-  if (metrics && metrics.length > 0) {
-    const cleanMetrics = metrics.slice(0, 6).map((m) => ({
-      label: clampStr(m.label, 80),
-      value: clampStr(m.value, 80),
-      ...(m.note ? { note: clampStr(m.note, 140) } : {}),
-    }));
-    const metricsJson = JSON.stringify(cleanMetrics);
-    if (metricsJson.length <= 20000) {
-      payload.metricsJson = metricsJson;
+  if (metrics !== undefined) {
+    if (metrics.length > 0) {
+      const cleanMetrics = metrics.slice(0, 6).map((m) => ({
+        label: clampStr(m.label, 80),
+        value: clampStr(m.value, 80),
+        ...(m.note ? { note: clampStr(m.note, 140) } : {}),
+      }));
+      const metricsJson = JSON.stringify(cleanMetrics);
+      if (metricsJson.length <= 20000) {
+        payload.metricsJson = metricsJson;
+      }
+    } else {
+      payload.metricsJson = '';
     }
   }
 
-  if (orgNodes && orgNodes.length > 0) {
-    const cleanOrg = orgNodes.slice(0, 80).map((n) => ({
-      role: clampStr(n.role, 120),
-      name: clampStr(n.name, 120),
-      level:
-        n.level === 'pimpinan' || n.level === 'koordinator'
-          ? n.level
-          : ('pelaksana' as const),
-      ...(n.nip ? { nip: clampStr(n.nip, 30) } : {}),
-      ...(n.division ? { division: clampStr(n.division, 200) } : {}),
-    }));
-    const orgNodesJson = JSON.stringify(cleanOrg);
-    if (orgNodesJson.length <= 60000) {
-      payload.orgNodesJson = orgNodesJson;
+  if (orgNodes !== undefined) {
+    if (orgNodes.length > 0) {
+      const cleanOrg = orgNodes.slice(0, 80).map((n) => ({
+        role: clampStr(n.role, 120),
+        name: clampStr(n.name, 120),
+        level:
+          n.level === 'pimpinan' || n.level === 'koordinator'
+            ? n.level
+            : ('pelaksana' as const),
+        ...(n.nip ? { nip: clampStr(n.nip, 30) } : {}),
+        ...(n.division ? { division: clampStr(n.division, 200) } : {}),
+      }));
+      const orgNodesJson = JSON.stringify(cleanOrg);
+      if (orgNodesJson.length <= 60000) {
+        payload.orgNodesJson = orgNodesJson;
+      }
+    } else {
+      payload.orgNodesJson = '';
     }
   }
 
-  if (footnote && footnote.trim()) {
+  if (footnote !== undefined) {
     payload.footnote = clampStr(footnote, 400);
+  }
+
+  if (typeof isDeleted === 'boolean') {
+    payload.isDeleted = isDeleted;
   }
 
   try {
@@ -2590,39 +2766,398 @@ export async function resetInfoSectionData(
   }
 }
 
+export function subscribeInfoUnitConfigs(
+  onData: (rows: CloudInfoUnitConfigRecord[]) => void,
+  onError: (err: unknown) => void
+): () => void {
+  const path = 'infoUnitConfigs';
+  const q = query(collection(db, path), limit(50));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const records: CloudInfoUnitConfigRecord[] = [];
+      snapshot.docs.forEach((d) => {
+        const data = d.data();
+        const rawUnit = String(data.seksiUnitId ?? '');
+        if (!VALID_SEKSI_UNITS.has(rawUnit as SeksiUnitId)) return;
+        records.push({
+          id: String(data.id ?? d.id),
+          seksiUnitId: rawUnit as SeksiUnitId,
+          infoUnitId: String(data.infoUnitId ?? d.id),
+          title: String(data.title ?? ''),
+          shortTitle: String(data.shortTitle ?? ''),
+          description: String(data.description ?? ''),
+          externalUrl: data.externalUrl ? String(data.externalUrl) : undefined,
+          updatedByName: String(data.updatedByName ?? 'Admin'),
+          createdAt: (data.createdAt as Timestamp | null) ?? null,
+          updatedAt: (data.updatedAt as Timestamp | null) ?? null,
+        });
+      });
+      onData(records);
+    },
+    (error) => {
+      onError(error);
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export async function saveInfoUnitConfig(params: {
+  seksiUnitId: SeksiUnitId;
+  infoUnitId: string;
+  title: string;
+  shortTitle: string;
+  description: string;
+  externalUrl?: string;
+  updatedByName: string;
+}): Promise<string> {
+  const { seksiUnitId, infoUnitId, title, shortTitle, description, externalUrl, updatedByName } = params;
+  if (!VALID_SEKSI_UNITS.has(seksiUnitId)) {
+    throw new Error('ID unit seksi tidak valid.');
+  }
+  const safeUnitId = infoUnitId.toLowerCase().replace(/[^a-z0-9\-]/g, '').slice(0, 60);
+  if (!safeUnitId) {
+    throw new Error('ID unit informasi tidak valid.');
+  }
+
+  const trimmedExt = (externalUrl ?? '').trim();
+  if (trimmedExt && !isSafeHttpsUrl(trimmedExt)) {
+    throw new Error('Tautan portal eksternal harus diawali dengan https:// yang valid.');
+  }
+
+  const path = `infoUnitConfigs/${safeUnitId}`;
+  const docRef = doc(db, 'infoUnitConfigs', safeUnitId);
+  const payload: Record<string, unknown> = {
+    id: safeUnitId,
+    seksiUnitId,
+    infoUnitId: safeUnitId,
+    title: clampStr(title, 160, 'Data Informasi'),
+    shortTitle: clampStr(shortTitle, 60, 'Informasi'),
+    description: clampStr(description, 500, 'Informasi layanan satuan kerja'),
+    externalUrl: clampStr(trimmedExt, 300),
+    updatedByName: clampStr(updatedByName, 120, 'Operator Seksi'),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    if (auth.currentUser) {
+      await auth.currentUser.getIdToken();
+    }
+    const existingSnap = await getDoc(docRef);
+    if (!existingSnap.exists()) {
+      await setDoc(docRef, {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      const updatePayload: Record<string, unknown> = { ...payload };
+      delete updatePayload.id;
+      delete updatePayload.seksiUnitId;
+      delete updatePayload.infoUnitId;
+      await updateDoc(docRef, updatePayload);
+    }
+    return safeUnitId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function resetInfoUnitConfig(infoUnitId: string): Promise<void> {
+  const safeUnitId = infoUnitId.toLowerCase().replace(/[^a-z0-9\-]/g, '').slice(0, 60);
+  const path = `infoUnitConfigs/${safeUnitId}`;
+  try {
+    if (auth.currentUser) {
+      await auth.currentUser.getIdToken();
+    }
+    await deleteDoc(doc(db, 'infoUnitConfigs', safeUnitId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export function mergeInformasiUnits(
   baseUnits: InformasiUnitConfig[],
-  cloudRecords: CloudInfoSectionRecord[]
+  cloudRecords: CloudInfoSectionRecord[],
+  cloudUnitConfigs: CloudInfoUnitConfigRecord[] = []
 ): InformasiUnitConfig[] {
-  if (cloudRecords.length === 0) return baseUnits;
+  if (cloudRecords.length === 0 && cloudUnitConfigs.length === 0) return baseUnits;
+
   const byKey = new Map<string, CloudInfoSectionRecord>();
   cloudRecords.forEach((rec) => {
     byKey.set(`${rec.seksiUnitId}__${rec.sectionId}`, rec);
   });
 
-  return baseUnits.map((unit) => ({
-    ...unit,
-    sections: unit.sections.map((sec): InfoSection => {
+  const unitConfigById = new Map<string, CloudInfoUnitConfigRecord>();
+  cloudUnitConfigs.forEach((cfg) => {
+    unitConfigById.set(cfg.infoUnitId, cfg);
+  });
+
+  return baseUnits.map((unit) => {
+    const unitCfg = unitConfigById.get(unit.id);
+    const baseSectionIds = new Set(unit.sections.map((s) => s.id));
+
+    const mergedExisting: InfoSection[] = [];
+    unit.sections.forEach((sec) => {
       const cloud = byKey.get(`${unit.seksiUnitId}__${sec.id}`);
-      if (!cloud) return sec;
-      return {
+      if (!cloud) {
+        mergedExisting.push(sec);
+        return;
+      }
+      if (cloud.isDeleted) {
+        return;
+      }
+      const useOrg = Boolean(cloud.orgNodes && cloud.orgNodes.length > 0);
+      mergedExisting.push({
         ...sec,
         label: cloud.sectionLabel || sec.label,
         title: cloud.title || sec.title,
         subtitle: cloud.subtitle || sec.subtitle,
         updatedAt: cloud.updatedAtLabel || sec.updatedAt,
-        metrics:
-          cloud.metrics && cloud.metrics.length > 0 ? cloud.metrics : sec.metrics,
-        columns: cloud.orgNodes ? sec.columns : cloud.columns,
-        rows: cloud.orgNodes ? sec.rows : cloud.rows,
-        orgNodes:
-          cloud.orgNodes && cloud.orgNodes.length > 0
-            ? cloud.orgNodes
-            : sec.orgNodes,
-        footnote: cloud.footnote ?? sec.footnote,
-      };
-    }),
-  }));
+        metrics: cloud.metrics !== undefined ? cloud.metrics : sec.metrics,
+        columns: useOrg ? sec.columns : cloud.columns,
+        rows: useOrg ? sec.rows : cloud.rows,
+        orgNodes: useOrg ? cloud.orgNodes : undefined,
+        footnote: cloud.footnote !== undefined ? cloud.footnote || undefined : sec.footnote,
+      });
+    });
+
+    const customSections: InfoSection[] = cloudRecords
+      .filter(
+        (rec) =>
+          (rec.infoUnitId === unit.id || rec.seksiUnitId === unit.seksiUnitId) &&
+          !baseSectionIds.has(rec.sectionId) &&
+          !rec.isDeleted
+      )
+      .sort((a, b) => (a.createdAt?.toMillis?.() ?? 0) - (b.createdAt?.toMillis?.() ?? 0))
+      .map((rec) => {
+        const useOrg = Boolean(rec.orgNodes && rec.orgNodes.length > 0);
+        return {
+          id: rec.sectionId,
+          label: rec.sectionLabel || rec.title,
+          title: rec.title,
+          subtitle: rec.subtitle || '',
+          updatedAt: rec.updatedAtLabel || 'Diperbarui Cloud',
+          metrics: rec.metrics ?? [],
+          columns: rec.columns,
+          rows: useOrg ? [] : rec.rows,
+          orgNodes: useOrg ? rec.orgNodes : undefined,
+          footnote: rec.footnote || undefined,
+        };
+      });
+
+    return {
+      ...unit,
+      title: unitCfg?.title || unit.title,
+      shortTitle: unitCfg?.shortTitle || unit.shortTitle,
+      description: unitCfg?.description || unit.description,
+      externalUrl:
+        unitCfg && unitCfg.externalUrl !== undefined
+          ? unitCfg.externalUrl || undefined
+          : unit.externalUrl,
+      sections: [...mergedExisting, ...customSections],
+    };
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* KATALOG LAYANAN PTSP & ATURAN UNGGAHAN BERKAS (SUPER ADMIN)                */
+/* -------------------------------------------------------------------------- */
+
+function sanitizeSubServicesForCloud(subServices: SubService[]): SubService[] {
+  return subServices.slice(0, 100).map((sub, idx) => {
+    const safeId =
+      sub.id
+        .toLowerCase()
+        .replace(/[^a-z0-9\-]/g, '-')
+        .replace(/-+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 60) || `layanan-${idx + 1}`;
+
+    const rawConfigs: RequirementUploadConfig[] =
+      Array.isArray(sub.requirementConfigs) && sub.requirementConfigs.length > 0
+        ? sub.requirementConfigs
+        : (sub.requirements || []).map((label) => ({
+            label,
+            required: false,
+            allowedTypes: 'pdf_and_image' as RequirementFileType,
+            maxSizeKb: 560,
+          }));
+
+    const cleanConfigs: RequirementUploadConfig[] = rawConfigs
+      .slice(0, 30)
+      .map((cfg) => ({
+        label: clampStr(cfg.label, 280),
+        required: Boolean(cfg.required),
+        allowedTypes:
+          cfg.allowedTypes === 'pdf_only' ||
+          cfg.allowedTypes === 'image_only' ||
+          cfg.allowedTypes === 'pdf_and_image'
+            ? cfg.allowedTypes
+            : ('pdf_and_image' as RequirementFileType),
+        maxSizeKb: Math.min(700, Math.max(50, Math.round(Number(cfg.maxSizeKb) || 560))),
+      }))
+      .filter((cfg) => Boolean(cfg.label));
+
+    return {
+      id: safeId,
+      title: clampStr(sub.title, 200, `Layanan ${idx + 1}`),
+      sla: clampStr(sub.sla, 80, '1–3 Hari Kerja'),
+      fee: clampStr(sub.fee, 80, 'Rp 0 (Gratis)'),
+      output: clampStr(sub.output, 220, 'Surat Keterangan / Rekomendasi'),
+      requirements: cleanConfigs.map((c) => c.label),
+      requirementConfigs: cleanConfigs,
+      ...(sub.restrictedScope === 'pegawai' || sub.restrictedScope === 'kua'
+        ? { restrictedScope: sub.restrictedScope }
+        : {}),
+      ...(sub.isDisabled ? { isDisabled: true } : {}),
+      ...(sub.isCustom ? { isCustom: true } : {}),
+    };
+  });
+}
+
+export function subscribeServiceUnitConfigs(
+  onData: (rows: CloudServiceUnitConfigRecord[]) => void,
+  onError: (err: unknown) => void
+): () => void {
+  const path = 'serviceUnitConfigs';
+  const q = query(collection(db, path), limit(20));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const records: CloudServiceUnitConfigRecord[] = [];
+      snapshot.docs.forEach((d) => {
+        const data = d.data();
+        const rawUnit = String(data.unitId ?? d.id);
+        if (!VALID_SEKSI_UNITS.has(rawUnit as SeksiUnitId)) return;
+
+        const parsedSubs = safeParseJsonArray<SubService>(data.subServicesJson) || [];
+        records.push({
+          id: String(data.id ?? d.id),
+          unitId: rawUnit as SeksiUnitId,
+          code: String(data.code ?? ''),
+          title: String(data.title ?? ''),
+          shortDesc: String(data.shortDesc ?? ''),
+          officer: String(data.officer ?? ''),
+          subServices: sanitizeSubServicesForCloud(parsedSubs),
+          subServiceCount:
+            typeof data.subServiceCount === 'number' ? data.subServiceCount : parsedSubs.length,
+          updatedByName: String(data.updatedByName ?? 'Super Admin'),
+          createdAt: (data.createdAt as Timestamp | null) ?? null,
+          updatedAt: (data.updatedAt as Timestamp | null) ?? null,
+        });
+      });
+      onData(records);
+    },
+    (error) => {
+      onError(error);
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export async function saveServiceUnitConfig(params: {
+  unitId: SeksiUnitId;
+  code: string;
+  title: string;
+  shortDesc: string;
+  officer: string;
+  subServices: SubService[];
+  updatedByName: string;
+}): Promise<string> {
+  const { unitId, code, title, shortDesc, officer, subServices, updatedByName } = params;
+  if (!VALID_SEKSI_UNITS.has(unitId)) {
+    throw new Error('ID satuan kerja layanan tidak valid.');
+  }
+
+  const sanitizedSubs = sanitizeSubServicesForCloud(subServices);
+  const subServicesJson = JSON.stringify(sanitizedSubs);
+  if (subServicesJson.length > 495000) {
+    throw new Error(
+      'Ukuran konfigurasi daftar layanan melebihi batas dokumen Firestore (maks ~495 KB).'
+    );
+  }
+
+  const path = `serviceUnitConfigs/${unitId}`;
+  const docRef = doc(db, 'serviceUnitConfigs', unitId);
+
+  const payload: Record<string, unknown> = {
+    id: unitId,
+    unitId,
+    code: clampStr(code, 20, 'PTSP'),
+    title: clampStr(title, 120, 'Unit Layanan'),
+    shortDesc: clampStr(shortDesc, 400, 'Pelayanan terpadu satu pintu'),
+    officer: clampStr(officer, 120, 'Kepala Seksi / Penyelenggara'),
+    subServicesJson,
+    subServiceCount: sanitizedSubs.length,
+    updatedByName: clampStr(updatedByName, 120, 'Super Admin'),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    if (auth.currentUser) {
+      await auth.currentUser.getIdToken();
+    }
+    const existingSnap = await getDoc(docRef);
+    await setDoc(docRef, {
+      ...payload,
+      createdAt: existingSnap.exists()
+        ? existingSnap.data().createdAt ?? serverTimestamp()
+        : serverTimestamp(),
+    });
+    return unitId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function resetServiceUnitConfig(unitId: SeksiUnitId): Promise<void> {
+  const path = `serviceUnitConfigs/${unitId}`;
+  try {
+    if (auth.currentUser) {
+      await auth.currentUser.getIdToken();
+    }
+    await deleteDoc(doc(db, 'serviceUnitConfigs', unitId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function mergeServiceUnits(
+  baseUnits: ServiceUnit[],
+  cloudConfigs: CloudServiceUnitConfigRecord[]
+): ServiceUnit[] {
+  if (cloudConfigs.length === 0) return baseUnits;
+  const byUnitId = new Map<string, CloudServiceUnitConfigRecord>();
+  cloudConfigs.forEach((cfg) => {
+    byUnitId.set(cfg.unitId, cfg);
+  });
+
+  return baseUnits.map((unit) => {
+    const cloud = byUnitId.get(unit.id);
+    if (!cloud) return unit;
+
+    const baseTemplatesById = new Map(
+      unit.subServices.map((s) => [s.id, s.templates])
+    );
+
+    const activeMergedSubs = cloud.subServices
+      .filter((sub) => !sub.isDisabled)
+      .map((sub) => ({
+        ...sub,
+        templates: sub.templates ?? baseTemplatesById.get(sub.id),
+      }));
+
+    return {
+      ...unit,
+      code: cloud.code || unit.code,
+      title: cloud.title || unit.title,
+      shortDesc: cloud.shortDesc || unit.shortDesc,
+      officer: cloud.officer || unit.officer,
+      subServices: activeMergedSubs,
+    };
+  });
 }
 
 /* -------------------------------------------------------------------------- */
@@ -3361,13 +3896,442 @@ export async function savePortalSystemConfig(params: {
   }
 }
 
+export type BsreEnvironment = 'production' | 'sandbox';
+export type BsreSigningMode = 'bsre_api_gateway' | 'portal_qr_bsre';
+export type BsreConnectionStatus = 'untested' | 'ready' | 'error';
+
+export interface BsreTteConfigRecord {
+  id: 'bsreTteConfig';
+  enabled: boolean;
+  environment: BsreEnvironment;
+  signingMode: BsreSigningMode;
+  apiBaseUrl: string;
+  clientId: string;
+  unitCode: string;
+  signerName: string;
+  signerTitle: string;
+  signerNip: string;
+  signerNik: string;
+  certificateCommonName: string;
+  certificateOrganization: string;
+  certificateCountry: string;
+  certificateSerial: string;
+  certificateDescription: string;
+  certificateValidUntil: string;
+  connectionStatus: BsreConnectionStatus;
+  lastTestedAtLabel: string;
+  lastTestMessage: string;
+  updatedBy: string;
+  updatedAt?: Timestamp | null;
+}
+
+export const DEFAULT_BSRE_TTE_CONFIG: BsreTteConfigRecord = {
+  id: 'bsreTteConfig',
+  enabled: true,
+  environment: 'production',
+  signingMode: 'portal_qr_bsre',
+  apiBaseUrl: 'https://tte.kemenag.go.id',
+  clientId: 'ptsp-kemenag-mura',
+  unitCode: '417811',
+  signerName: 'H. Maslan, S.Ag., M.Pd.',
+  signerTitle: 'Kepala Kantor Kementerian Agama Kab. Murung Raya',
+  signerNip: '197005121998031004',
+  signerNik: '',
+  certificateCommonName: 'MASLAN',
+  certificateOrganization: 'Kementerian Agama',
+  certificateCountry: 'ID',
+  certificateSerial: '6cf60b11f8efcd7467e96e21305a26cd62362fb4',
+  certificateDescription: '5170259S5OZALQ4X_Tanda Tangan Elektronik',
+  certificateValidUntil: '',
+  connectionStatus: 'ready',
+  lastTestedAtLabel: '',
+  lastTestMessage:
+    'Sertifikat Elektronik BSrE (CN=MASLAN, O=Kementerian Agama, C=ID · SN 6cf60b11f8efcd7467e96e21305a26cd62362fb4) terkonfigurasi dan siap digunakan.',
+  updatedBy: ADMIN_EMAIL,
+  updatedAt: null,
+};
+
+export function subscribeBsreTteConfig(
+  onData: (config: BsreTteConfigRecord) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const docRef = doc(db, 'systemSettings', 'bsreTteConfig');
+  return onSnapshot(
+    docRef,
+    (snap) => {
+      if (!snap.exists()) {
+        onData(DEFAULT_BSRE_TTE_CONFIG);
+        return;
+      }
+      const data = snap.data();
+      const env: BsreEnvironment = data.environment === 'production' ? 'production' : 'sandbox';
+      const mode: BsreSigningMode =
+        data.signingMode === 'bsre_api_gateway' ? 'bsre_api_gateway' : 'portal_qr_bsre';
+      const conn: BsreConnectionStatus =
+        data.connectionStatus === 'ready' || data.connectionStatus === 'error'
+          ? data.connectionStatus
+          : 'untested';
+      onData({
+        id: 'bsreTteConfig',
+        enabled: typeof data.enabled === 'boolean' ? data.enabled : DEFAULT_BSRE_TTE_CONFIG.enabled,
+        environment: env,
+        signingMode: mode,
+        apiBaseUrl: String(data.apiBaseUrl ?? DEFAULT_BSRE_TTE_CONFIG.apiBaseUrl),
+        clientId: String(data.clientId ?? DEFAULT_BSRE_TTE_CONFIG.clientId),
+        unitCode: String(data.unitCode ?? DEFAULT_BSRE_TTE_CONFIG.unitCode),
+        signerName: String(data.signerName ?? DEFAULT_BSRE_TTE_CONFIG.signerName),
+        signerTitle: String(data.signerTitle ?? DEFAULT_BSRE_TTE_CONFIG.signerTitle),
+        signerNip: String(data.signerNip ?? DEFAULT_BSRE_TTE_CONFIG.signerNip),
+        signerNik: String(data.signerNik ?? ''),
+        certificateCommonName: String(
+          data.certificateCommonName || DEFAULT_BSRE_TTE_CONFIG.certificateCommonName
+        ),
+        certificateOrganization: String(
+          data.certificateOrganization || DEFAULT_BSRE_TTE_CONFIG.certificateOrganization
+        ),
+        certificateCountry: String(
+          data.certificateCountry || DEFAULT_BSRE_TTE_CONFIG.certificateCountry
+        ),
+        certificateSerial: String(
+          data.certificateSerial || DEFAULT_BSRE_TTE_CONFIG.certificateSerial
+        ),
+        certificateDescription: String(
+          data.certificateDescription || DEFAULT_BSRE_TTE_CONFIG.certificateDescription
+        ),
+        certificateValidUntil: String(data.certificateValidUntil ?? ''),
+        connectionStatus: conn,
+        lastTestedAtLabel: String(data.lastTestedAtLabel ?? ''),
+        lastTestMessage: String(data.lastTestMessage ?? ''),
+        updatedBy: String(data.updatedBy ?? ADMIN_EMAIL),
+        updatedAt: (data.updatedAt as Timestamp | null) ?? null,
+      });
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export async function saveBsreTteConfig(params: {
+  actorUser: User;
+  config: Omit<BsreTteConfigRecord, 'id' | 'updatedBy' | 'updatedAt'>;
+}): Promise<void> {
+  const { actorUser, config } = params;
+  const path = 'systemSettings/bsreTteConfig';
+  const actorEmail = clampStr(actorUser.email, 160, ADMIN_EMAIL);
+  const rawUrl = config.apiBaseUrl.trim();
+
+  if (rawUrl && !/^https:\/\/[a-zA-Z0-9.-]+/.test(rawUrl)) {
+    throw new Error('URL Endpoint BSrE harus menggunakan protokol HTTPS yang valid (https://...).');
+  }
+
+  try {
+    await actorUser.getIdToken();
+    await setDoc(doc(db, 'systemSettings', 'bsreTteConfig'), {
+      id: 'bsreTteConfig',
+      enabled: Boolean(config.enabled),
+      environment: config.environment === 'production' ? 'production' : 'sandbox',
+      signingMode:
+        config.signingMode === 'bsre_api_gateway' ? 'bsre_api_gateway' : 'portal_qr_bsre',
+      apiBaseUrl: clampStr(rawUrl, 300),
+      clientId: clampStr(config.clientId, 120),
+      unitCode: clampStr(config.unitCode, 60),
+      signerName: clampStr(config.signerName, 120),
+      signerTitle: clampStr(config.signerTitle, 140),
+      signerNip: clampStr(config.signerNip, 30),
+      signerNik: clampStr(config.signerNik, 30),
+      certificateCommonName: clampStr(config.certificateCommonName, 120),
+      certificateOrganization: clampStr(config.certificateOrganization, 140),
+      certificateCountry: clampStr(config.certificateCountry.toUpperCase(), 10),
+      certificateSerial: clampStr(config.certificateSerial, 120),
+      certificateDescription: clampStr(config.certificateDescription, 200),
+      certificateValidUntil: clampStr(config.certificateValidUntil, 40),
+      connectionStatus:
+        config.connectionStatus === 'ready' || config.connectionStatus === 'error'
+          ? config.connectionStatus
+          : 'untested',
+      lastTestedAtLabel: clampStr(config.lastTestedAtLabel, 60),
+      lastTestMessage: clampStr(config.lastTestMessage, 300),
+      updatedBy: actorEmail,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function testBsreGatewayConnection(
+  config: Pick<
+    BsreTteConfigRecord,
+    | 'signingMode'
+    | 'environment'
+    | 'apiBaseUrl'
+    | 'clientId'
+    | 'unitCode'
+    | 'signerName'
+    | 'signerNip'
+    | 'certificateCommonName'
+    | 'certificateOrganization'
+    | 'certificateCountry'
+    | 'certificateSerial'
+    | 'certificateDescription'
+    | 'certificateValidUntil'
+  >
+): Promise<{
+  ok: boolean;
+  status: BsreConnectionStatus;
+  message: string;
+  testedAtLabel: string;
+}> {
+  const testedAtLabel = formatTodayDateTimeLabel();
+  const baseUrl = config.apiBaseUrl.trim();
+
+  if (!config.signerName.trim() || !config.signerNip.trim()) {
+    return {
+      ok: false,
+      status: 'error',
+      testedAtLabel,
+      message: 'Nama dan NIP Pimpinan penandatangan wajib diisi sebelum validasi TTE BSrE.',
+    };
+  }
+
+  if (!config.certificateCommonName.trim() || !config.certificateSerial.trim()) {
+    return {
+      ok: false,
+      status: 'error',
+      testedAtLabel,
+      message: 'Common Name (CN) dan Serial Number Sertifikat Elektronik BSrE wajib diisi.',
+    };
+  }
+
+  if (config.certificateValidUntil.trim()) {
+    const expMs = Date.parse(config.certificateValidUntil.trim());
+    if (!Number.isNaN(expMs) && expMs < Date.now() - 86400000) {
+      return {
+        ok: false,
+        status: 'error',
+        testedAtLabel,
+        message: 'Masa berlaku Sertifikat Elektronik BSrE telah kedaluwarsa. Perbarui sertifikat di portal BSrE BSSN.',
+      };
+    }
+  }
+
+  const certLabel = `CN=${config.certificateCommonName.trim()}, O=${config.certificateOrganization.trim() || 'Kementerian Agama'}, C=${config.certificateCountry.trim() || 'ID'} · SN ${config.certificateSerial.trim()}`;
+
+  if (config.signingMode === 'portal_qr_bsre') {
+    return {
+      ok: true,
+      status: 'ready',
+      testedAtLabel,
+      message: `Mode Pengesahan QR TTE Portal + Referensi BSrE (${config.environment.toUpperCase()}) siap digunakan [${certLabel}].`,
+    };
+  }
+
+  if (!/^https:\/\/[a-zA-Z0-9.-]+/.test(baseUrl)) {
+    return {
+      ok: false,
+      status: 'error',
+      testedAtLabel,
+      message: 'URL Gateway API BSrE wajib diawali https:// (contoh: https://tte.kemenag.go.id).',
+    };
+  }
+
+  if (!config.clientId.trim() || !config.unitCode.trim()) {
+    return {
+      ok: false,
+      status: 'error',
+      testedAtLabel,
+      message: 'Client ID dan Kode Satker/Instansi Kemenag wajib diisi untuk koneksi BSrE Gateway.',
+    };
+  }
+
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 4500);
+    await fetch(baseUrl, {
+      method: 'HEAD',
+      mode: 'no-cors',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    clearTimeout(timeoutId);
+    return {
+      ok: true,
+      status: 'ready',
+      testedAtLabel,
+      message: `Endpoint HTTPS ${baseUrl} (${config.environment.toUpperCase()}) merespons jaringan. Pastikan passphrase diinput saat penandatanganan di gateway BSrE.`,
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 'error',
+      testedAtLabel,
+      message: `Gagal menjangkau ${baseUrl} dari jaringan peramban (periksa URL gateway, firewall/VPN instansi, atau gunakan Mode QR BSrE Internal).`,
+    };
+  }
+}
+
+export interface TteVerificationRecord {
+  id: string;
+  verificationCode: string;
+  ticketId: string;
+  ticketNo: string;
+  docNumber: string;
+  docHeading: string;
+  serviceTitle: string;
+  unitSectionName: string;
+  applicantName: string;
+  signerName: string;
+  signerTitle: string;
+  signerNip: string;
+  signedAtLabel: string;
+  certificateCommonName: string;
+  certificateOrganization: string;
+  certificateCountry: string;
+  certificateSerial: string;
+  certificateDescription: string;
+  status: 'valid' | 'revoked';
+  createdBy: string;
+  createdAt?: Timestamp | null;
+}
+
+export function buildTteVerificationUrl(verificationCode: string): string {
+  const cleanCode = verificationCode.trim();
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://kemenag-murungraya.go.id';
+  return `${origin}/?verify_tte=${encodeURIComponent(cleanCode)}`;
+}
+
+export async function registerTteVerificationRecord(params: {
+  actorUser: User;
+  record: Omit<TteVerificationRecord, 'id' | 'status' | 'createdBy' | 'createdAt'>;
+}): Promise<TteVerificationRecord> {
+  const { actorUser, record } = params;
+  const code = clampStr(record.verificationCode.replace(/[^a-zA-Z0-9_\-]/g, ''), 80);
+  if (!code || code.length < 4) {
+    throw new Error('Kode verifikasi TTE tidak valid.');
+  }
+  const path = `tteVerifications/${code}`;
+  const createdBy = clampStr(actorUser.email, 160, ADMIN_EMAIL);
+
+  const payload = {
+    id: code,
+    verificationCode: code,
+    ticketId: clampStr(record.ticketId, 128, 'ticket'),
+    ticketNo: clampStr(record.ticketNo, 60, 'PTSP'),
+    docNumber: clampStr(record.docNumber, 140, 'B-001/Kk.15.13/2026'),
+    docHeading: clampStr(record.docHeading, 200, 'DOKUMEN RESMI TTE PTSP'),
+    serviceTitle: clampStr(record.serviceTitle, 220, 'Layanan PTSP'),
+    unitSectionName: clampStr(record.unitSectionName, 180, 'Kankemenag Kab. Murung Raya'),
+    applicantName: clampStr(record.applicantName, 120, 'Pemohon Layanan'),
+    signerName: clampStr(record.signerName, 120, DEFAULT_BSRE_TTE_CONFIG.signerName),
+    signerTitle: clampStr(record.signerTitle, 180, DEFAULT_BSRE_TTE_CONFIG.signerTitle),
+    signerNip: clampStr(record.signerNip, 30, DEFAULT_BSRE_TTE_CONFIG.signerNip),
+    signedAtLabel: clampStr(record.signedAtLabel, 60, formatTodayDateTimeLabel()),
+    certificateCommonName: clampStr(
+      record.certificateCommonName,
+      120,
+      DEFAULT_BSRE_TTE_CONFIG.certificateCommonName
+    ),
+    certificateOrganization: clampStr(
+      record.certificateOrganization,
+      140,
+      DEFAULT_BSRE_TTE_CONFIG.certificateOrganization
+    ),
+    certificateCountry: clampStr(
+      record.certificateCountry.toUpperCase(),
+      10,
+      DEFAULT_BSRE_TTE_CONFIG.certificateCountry
+    ),
+    certificateSerial: clampStr(
+      record.certificateSerial,
+      120,
+      DEFAULT_BSRE_TTE_CONFIG.certificateSerial
+    ),
+    certificateDescription: clampStr(
+      record.certificateDescription,
+      200,
+      DEFAULT_BSRE_TTE_CONFIG.certificateDescription
+    ),
+    status: 'valid' as const,
+    createdBy,
+    createdAt: serverTimestamp(),
+  };
+
+  try {
+    await actorUser.getIdToken();
+    await setDoc(doc(db, 'tteVerifications', code), payload);
+    return {
+      ...payload,
+      createdAt: null,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function lookupTteVerificationByCode(
+  rawCode: string
+): Promise<TteVerificationRecord | null> {
+  const cleanCode = rawCode.trim().replace(/[^a-zA-Z0-9_\-]/g, '');
+  if (!cleanCode || cleanCode.length < 4 || cleanCode.length > 128) {
+    return null;
+  }
+  const path = `tteVerifications/${cleanCode}`;
+  try {
+    const snap = await getDoc(doc(db, 'tteVerifications', cleanCode));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    return {
+      id: String(data.id ?? snap.id),
+      verificationCode: String(data.verificationCode ?? snap.id),
+      ticketId: String(data.ticketId ?? ''),
+      ticketNo: String(data.ticketNo ?? ''),
+      docNumber: String(data.docNumber ?? ''),
+      docHeading: String(data.docHeading ?? ''),
+      serviceTitle: String(data.serviceTitle ?? ''),
+      unitSectionName: String(data.unitSectionName ?? ''),
+      applicantName: String(data.applicantName ?? ''),
+      signerName: String(data.signerName ?? DEFAULT_BSRE_TTE_CONFIG.signerName),
+      signerTitle: String(data.signerTitle ?? DEFAULT_BSRE_TTE_CONFIG.signerTitle),
+      signerNip: String(data.signerNip ?? DEFAULT_BSRE_TTE_CONFIG.signerNip),
+      signedAtLabel: String(data.signedAtLabel ?? ''),
+      certificateCommonName: String(
+        data.certificateCommonName ?? DEFAULT_BSRE_TTE_CONFIG.certificateCommonName
+      ),
+      certificateOrganization: String(
+        data.certificateOrganization ?? DEFAULT_BSRE_TTE_CONFIG.certificateOrganization
+      ),
+      certificateCountry: String(
+        data.certificateCountry ?? DEFAULT_BSRE_TTE_CONFIG.certificateCountry
+      ),
+      certificateSerial: String(
+        data.certificateSerial ?? DEFAULT_BSRE_TTE_CONFIG.certificateSerial
+      ),
+      certificateDescription: String(
+        data.certificateDescription ?? DEFAULT_BSRE_TTE_CONFIG.certificateDescription
+      ),
+      status: data.status === 'revoked' ? 'revoked' : 'valid',
+      createdBy: String(data.createdBy ?? ADMIN_EMAIL),
+      createdAt: (data.createdAt as Timestamp | null) ?? null,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
 export const BACKUPABLE_COLLECTIONS = [
   'users',
   'verifiedEmployees',
   'employeeRequests',
   'ptspTickets',
+  'tteVerifications',
   'newsArticles',
+  'serviceUnitConfigs',
   'infoSectionData',
+  'infoUnitConfigs',
   'guestbookEntries',
   'publicComplaints',
   'spanLaporSubmissions',

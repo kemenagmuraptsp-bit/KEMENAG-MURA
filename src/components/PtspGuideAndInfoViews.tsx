@@ -30,7 +30,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
-import { OFFICE_INFO, PPID_DOCUMENTS, SERVICE_UNITS } from '@/src/data/kemenagData';
+import { OFFICE_INFO, PPID_DOCUMENTS } from '@/src/data/kemenagData';
 import { PageView, ServiceTemplate } from '@/src/types';
 import { useAuthRole } from '@/src/context/AuthRoleContext';
 import { SafeImage } from '@/src/components/SafeImage';
@@ -98,6 +98,7 @@ export function DokumenPentingView({
   onNavigate: (v: PageView) => void;
   onBackToKatalog: () => void;
 }) {
+  const { serviceUnits } = useAuthRole();
   const [unitFilter, setUnitFilter] = useState<string>('semua');
   const [searchQuery, setSearchQuery] = useState('');
   const [previewTemplate, setPreviewTemplate] = useState<{
@@ -114,7 +115,7 @@ export function DokumenPentingView({
       serviceTitle: string;
       template: ServiceTemplate;
     }[] = [];
-    SERVICE_UNITS.forEach((unit) => {
+    serviceUnits.forEach((unit) => {
       unit.subServices.forEach((sub) => {
         (sub.templates || []).forEach((tpl) => {
           rows.push({
@@ -128,7 +129,7 @@ export function DokumenPentingView({
       });
     });
     return rows;
-  }, []);
+  }, [serviceUnits]);
 
   const filteredTemplates = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -253,7 +254,7 @@ export function DokumenPentingView({
             >
               Semua Bidang ({allTemplates.length})
             </button>
-            {SERVICE_UNITS.map((unit) => (
+            {serviceUnits.map((unit) => (
               <button
                 key={unit.id}
                 type="button"
@@ -469,11 +470,12 @@ export function SopPtspView({
   onNavigate: (v: PageView) => void;
   onSelectService: (unitId: string) => void;
 }) {
-  const [selectedUnitId, setSelectedUnitId] = useState<string>(SERVICE_UNITS[0].id);
+  const { serviceUnits } = useAuthRole();
+  const [selectedUnitId, setSelectedUnitId] = useState<string>(serviceUnits[0]?.id || 'sekretariat');
   const [searchTerm, setSearchTerm] = useState('');
 
   const activeUnit =
-    SERVICE_UNITS.find((u) => u.id === selectedUnitId) || SERVICE_UNITS[0];
+    serviceUnits.find((u) => u.id === selectedUnitId) || serviceUnits[0];
 
   const filteredServices = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -514,8 +516,8 @@ export function SopPtspView({
             {
               icon: Layers,
               label: 'Cakupan Bidang Layanan',
-              value: `${SERVICE_UNITS.length} Bidang (A–F)`,
-              sub: `${SERVICE_UNITS.reduce((acc, u) => acc + u.subServices.length, 0)} jenis layanan aktif`,
+              value: `${serviceUnits.length} Bidang (A–F)`,
+              sub: `${serviceUnits.reduce((acc, u) => acc + u.subServices.length, 0)} jenis layanan aktif`,
             },
             {
               icon: FileCheck2,
@@ -608,7 +610,7 @@ export function SopPtspView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {SERVICE_UNITS.map((unit) => (
+            {serviceUnits.map((unit) => (
               <button
                 key={unit.id}
                 type="button"

@@ -34,15 +34,18 @@ export function InformasiUnitView({
     infoUnits.find((u) => u.id === selectedUnitId) || infoUnits[0];
   const activeSection =
     activeUnit.sections.find((s) => s.id === selectedSectionId) ||
-    activeUnit.sections[0];
+    activeUnit.sections[0] ||
+    null;
 
   const canManageActiveUnit =
     isAdmin || (isOperatorSeksi && assignedUnitId === activeUnit.seksiUnitId);
 
-  const hasOrgNodes = Boolean(activeSection.orgNodes && activeSection.orgNodes.length > 0);
+  const hasOrgNodes = Boolean(
+    activeSection?.orgNodes && activeSection.orgNodes.length > 0
+  );
 
   const queryLower = tableQuery.trim().toLowerCase();
-  const filteredRows = activeSection.rows
+  const filteredRows = activeSection?.rows
     ? queryLower
       ? activeSection.rows.filter((row) =>
           row.some((cell) => cell.toLowerCase().includes(queryLower))
@@ -171,7 +174,7 @@ export function InformasiUnitView({
           <div className="bg-emerald-700/20 dark:bg-emerald-900/45 backdrop-blur-md p-3.5 sm:p-5">
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               {activeUnit.sections.map((section, idx) => {
-                const isTabActive = section.id === activeSection.id;
+                const isTabActive = section.id === activeSection?.id;
                 const isOrgTab = Boolean(section.orgNodes && section.orgNodes.length > 0);
                 return (
                   <button
@@ -206,12 +209,13 @@ export function InformasiUnitView({
         {canManageActiveUnit && (
           <InformasiManagerPanel
             controlledUnitId={activeUnit.id}
-            controlledSectionId={activeSection.id}
+            controlledSectionId={activeSection?.id}
             compact
           />
         )}
 
         {/* Active Section Detail Card */}
+        {activeSection && (
         <div
           id="seksi-data-panel"
           ref={sectionDataRef}
@@ -232,26 +236,28 @@ export function InformasiUnitView({
           </div>
 
           {/* Summary KPI Metrics */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-            {activeSection.metrics.map((metric) => (
-              <div
-                key={metric.label}
-                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-3.5 sm:p-4 space-y-1"
-              >
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  {metric.label}
-                </p>
-                <p className="text-lg font-extrabold text-emerald-800 dark:text-emerald-400 font-mono-tabular">
-                  {metric.value}
-                </p>
-                {metric.note && (
-                  <p className="text-xs text-slate-600 dark:text-slate-400">
-                    {metric.note}
+          {activeSection.metrics && activeSection.metrics.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+              {activeSection.metrics.map((metric, mIdx) => (
+                <div
+                  key={`${metric.label}-${mIdx}`}
+                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-3.5 sm:p-4 space-y-1"
+                >
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    {metric.label}
                   </p>
-                )}
-              </div>
-            ))}
-          </div>
+                  <p className="text-lg font-extrabold text-emerald-800 dark:text-emerald-400 font-mono-tabular">
+                    {metric.value}
+                  </p>
+                  {metric.note && (
+                    <p className="text-xs text-slate-600 dark:text-slate-400">
+                      {metric.note}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Tabular Data View */}
           {!hasOrgNodes && activeSection.columns && activeSection.rows && (
@@ -438,6 +444,7 @@ export function InformasiUnitView({
             </p>
           )}
         </div>
+        )}
       </div>
     </div>
   );

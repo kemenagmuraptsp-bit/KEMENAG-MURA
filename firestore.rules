@@ -132,6 +132,7 @@ service cloud.firestore {
         val == 'Ditolak PTSP' ||
         val == 'Disposisi ke Seksi' ||
         val == 'Telaah Seksi' ||
+        val == 'Ditolak Seksi' ||
         val == 'Perlu Revisi' ||
         val == 'Siap TTE' ||
         val == 'TTE Sah (Selesai)' ||
@@ -152,6 +153,7 @@ service cloud.firestore {
     function isSeksiOperatorAllowedStatus(status) {
       return status == 'Disposisi ke Seksi'
         || status == 'Telaah Seksi'
+        || status == 'Ditolak Seksi'
         || status == 'Perlu Revisi'
         || status == 'Menunggu Berkas'
         || status == 'Siap TTE';
@@ -576,7 +578,7 @@ service cloud.firestore {
         && data.fileSize is int && data.fileSize >= 1 && data.fileSize <= 10485760
         && data.dataUrl is string
         && data.dataUrl.size() >= 20
-        && data.dataUrl.size() <= 800000
+        && data.dataUrl.size() <= 960000
         && data.dataUrl.matches('^data:(application/pdf|image/jpeg|image/png|image/webp);base64,[A-Za-z0-9+/=]+$')
         && data.createdAt is timestamp;
     }
@@ -612,6 +614,7 @@ service cloud.firestore {
           'metricsJson',
           'orgNodesJson',
           'footnote',
+          'isDeleted',
           'updatedByName',
           'createdAt',
           'updatedAt'
@@ -631,6 +634,83 @@ service cloud.firestore {
         && (!('metricsJson' in data) || (data.metricsJson is string && data.metricsJson.size() <= 20000))
         && (!('orgNodesJson' in data) || (data.orgNodesJson is string && data.orgNodesJson.size() <= 60000))
         && (!('footnote' in data) || (data.footnote is string && data.footnote.size() <= 400))
+        && (!('isDeleted' in data) || data.isDeleted is bool)
+        && data.updatedByName is string && data.updatedByName.size() >= 2 && data.updatedByName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidServiceUnitConfig(data, unitId) {
+      return data.keys().hasAll([
+          'id',
+          'unitId',
+          'code',
+          'title',
+          'shortDesc',
+          'officer',
+          'subServicesJson',
+          'subServiceCount',
+          'updatedByName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'unitId',
+          'code',
+          'title',
+          'shortDesc',
+          'officer',
+          'subServicesJson',
+          'subServiceCount',
+          'updatedByName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string && data.id == unitId && isValidSeksiUnitId(data.id)
+        && data.unitId is string && data.unitId == unitId && isValidSeksiUnitId(data.unitId)
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 20
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.shortDesc is string && data.shortDesc.size() >= 2 && data.shortDesc.size() <= 400
+        && data.officer is string && data.officer.size() >= 2 && data.officer.size() <= 120
+        && data.subServicesJson is string && data.subServicesJson.size() >= 2 && data.subServicesJson.size() <= 500000
+        && data.subServiceCount is int && data.subServiceCount >= 0 && data.subServiceCount <= 100
+        && data.updatedByName is string && data.updatedByName.size() >= 2 && data.updatedByName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInfoUnitConfig(data, unitId) {
+      return data.keys().hasAll([
+          'id',
+          'seksiUnitId',
+          'infoUnitId',
+          'title',
+          'shortTitle',
+          'description',
+          'updatedByName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'seksiUnitId',
+          'infoUnitId',
+          'title',
+          'shortTitle',
+          'description',
+          'externalUrl',
+          'updatedByName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string && data.id == unitId && isValidId(data.id)
+        && isValidSeksiUnitId(data.seksiUnitId)
+        && data.infoUnitId is string && data.infoUnitId == unitId && data.infoUnitId.size() >= 1 && data.infoUnitId.size() <= 60 && data.infoUnitId.matches('^[a-z0-9\\-]+$')
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && data.shortTitle is string && data.shortTitle.size() >= 1 && data.shortTitle.size() <= 60
+        && data.description is string && data.description.size() >= 2 && data.description.size() <= 500
+        && (!('externalUrl' in data) || (data.externalUrl is string && data.externalUrl.size() <= 300 && (data.externalUrl == '' || data.externalUrl.matches('^https://.*'))))
         && data.updatedByName is string && data.updatedByName.size() >= 2 && data.updatedByName.size() <= 120
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -884,6 +964,156 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidBsreTteSetting(data, settingId) {
+      return data.keys().hasAll([
+          'id',
+          'enabled',
+          'environment',
+          'signingMode',
+          'apiBaseUrl',
+          'clientId',
+          'unitCode',
+          'signerName',
+          'signerTitle',
+          'signerNip',
+          'signerNik',
+          'certificateSerial',
+          'certificateValidUntil',
+          'connectionStatus',
+          'lastTestedAtLabel',
+          'lastTestMessage',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'enabled',
+          'environment',
+          'signingMode',
+          'apiBaseUrl',
+          'clientId',
+          'unitCode',
+          'signerName',
+          'signerTitle',
+          'signerNip',
+          'signerNik',
+          'certificateCommonName',
+          'certificateOrganization',
+          'certificateCountry',
+          'certificateSerial',
+          'certificateDescription',
+          'certificateValidUntil',
+          'connectionStatus',
+          'lastTestedAtLabel',
+          'lastTestMessage',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.id is string && data.id == 'bsreTteConfig' && data.id == settingId && isValidId(data.id)
+        && data.enabled is bool
+        && data.environment is string && (data.environment == 'production' || data.environment == 'sandbox')
+        && data.signingMode is string && (data.signingMode == 'bsre_api_gateway' || data.signingMode == 'portal_qr_bsre')
+        && data.apiBaseUrl is string && data.apiBaseUrl.size() <= 300 && (data.apiBaseUrl == '' || data.apiBaseUrl.matches('^https://.*'))
+        && data.clientId is string && data.clientId.size() <= 120
+        && data.unitCode is string && data.unitCode.size() <= 60
+        && data.signerName is string && data.signerName.size() <= 120
+        && data.signerTitle is string && data.signerTitle.size() <= 140
+        && data.signerNip is string && data.signerNip.size() <= 30
+        && data.signerNik is string && data.signerNik.size() <= 30
+        && (!('certificateCommonName' in data) || (data.certificateCommonName is string && data.certificateCommonName.size() <= 120))
+        && (!('certificateOrganization' in data) || (data.certificateOrganization is string && data.certificateOrganization.size() <= 140))
+        && (!('certificateCountry' in data) || (data.certificateCountry is string && data.certificateCountry.size() <= 10))
+        && data.certificateSerial is string && data.certificateSerial.size() <= 120
+        && (!('certificateDescription' in data) || (data.certificateDescription is string && data.certificateDescription.size() <= 200))
+        && data.certificateValidUntil is string && data.certificateValidUntil.size() <= 40
+        && data.connectionStatus is string && (data.connectionStatus == 'untested' || data.connectionStatus == 'ready' || data.connectionStatus == 'error')
+        && data.lastTestedAtLabel is string && data.lastTestedAtLabel.size() <= 60
+        && data.lastTestMessage is string && data.lastTestMessage.size() <= 300
+        && data.updatedBy is string && data.updatedBy.size() >= 3 && data.updatedBy.size() <= 160
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTteVerification(data, verificationCode) {
+      return data.keys().hasAll([
+          'id',
+          'verificationCode',
+          'ticketId',
+          'ticketNo',
+          'docNumber',
+          'docHeading',
+          'serviceTitle',
+          'unitSectionName',
+          'applicantName',
+          'signerName',
+          'signerTitle',
+          'signerNip',
+          'signedAtLabel',
+          'certificateCommonName',
+          'certificateOrganization',
+          'certificateCountry',
+          'certificateSerial',
+          'certificateDescription',
+          'status',
+          'createdBy',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'verificationCode',
+          'ticketId',
+          'ticketNo',
+          'docNumber',
+          'docHeading',
+          'serviceTitle',
+          'unitSectionName',
+          'applicantName',
+          'signerName',
+          'signerTitle',
+          'signerNip',
+          'signedAtLabel',
+          'certificateCommonName',
+          'certificateOrganization',
+          'certificateCountry',
+          'certificateSerial',
+          'certificateDescription',
+          'status',
+          'createdBy',
+          'createdAt'
+        ])
+        && data.id is string && data.id == verificationCode && isValidId(data.id)
+        && data.verificationCode is string && data.verificationCode == verificationCode && data.verificationCode.size() >= 4 && data.verificationCode.size() <= 80
+        && data.ticketId is string && data.ticketId.size() >= 1 && data.ticketId.size() <= 128
+        && data.ticketNo is string && data.ticketNo.size() >= 2 && data.ticketNo.size() <= 60
+        && data.docNumber is string && data.docNumber.size() >= 2 && data.docNumber.size() <= 140
+        && data.docHeading is string && data.docHeading.size() >= 2 && data.docHeading.size() <= 200
+        && data.serviceTitle is string && data.serviceTitle.size() >= 2 && data.serviceTitle.size() <= 220
+        && data.unitSectionName is string && data.unitSectionName.size() >= 2 && data.unitSectionName.size() <= 180
+        && data.applicantName is string && data.applicantName.size() >= 2 && data.applicantName.size() <= 120
+        && data.signerName is string && data.signerName.size() >= 2 && data.signerName.size() <= 120
+        && data.signerTitle is string && data.signerTitle.size() >= 2 && data.signerTitle.size() <= 180
+        && data.signerNip is string && data.signerNip.size() <= 30
+        && data.signedAtLabel is string && data.signedAtLabel.size() >= 2 && data.signedAtLabel.size() <= 60
+        && data.certificateCommonName is string && data.certificateCommonName.size() <= 120
+        && data.certificateOrganization is string && data.certificateOrganization.size() <= 140
+        && data.certificateCountry is string && data.certificateCountry.size() <= 10
+        && data.certificateSerial is string && data.certificateSerial.size() <= 120
+        && data.certificateDescription is string && data.certificateDescription.size() <= 200
+        && data.status is string && (data.status == 'valid' || data.status == 'revoked')
+        && data.createdBy is string && data.createdBy.size() >= 3 && data.createdBy.size() <= 160
+        && data.createdAt is timestamp;
+    }
+
+    function isOwnerTicketRevisionAllowed(ticketId) {
+      return exists(/databases/$(database)/documents/ptspTickets/$(ticketId))
+        && get(/databases/$(database)/documents/ptspTickets/$(ticketId)).data.userId == request.auth.uid
+        && (
+          get(/databases/$(database)/documents/ptspTickets/$(ticketId)).data.status == 'Ditolak Seksi'
+          || get(/databases/$(database)/documents/ptspTickets/$(ticketId)).data.status == 'Perlu Revisi'
+          || get(/databases/$(database)/documents/ptspTickets/$(ticketId)).data.status == 'Menunggu Berkas'
+          || get(/databases/$(database)/documents/ptspTickets/$(ticketId)).data.status == 'Ditolak PTSP'
+        );
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && isVerifiedUser() && (request.auth.uid == userId || isAdmin());
       allow list: if isAdmin();
@@ -1098,6 +1328,44 @@ service cloud.firestore {
                 ])
                 && isPimpinan()
               )
+              ||
+              (
+                existing().userId == request.auth.uid
+                && incoming().ticketNo == existing().ticketNo
+                && incoming().userEmail == existing().userEmail
+                && incoming().accountTier == existing().accountTier
+                && incoming().unitId == existing().unitId
+                && incoming().unitTitle == existing().unitTitle
+                && incoming().subServiceId == existing().subServiceId
+                && incoming().serviceTitle == existing().serviceTitle
+                && incoming().submittedAtLabel == existing().submittedAtLabel
+                && (
+                  existing().status == 'Ditolak Seksi'
+                  || existing().status == 'Perlu Revisi'
+                  || existing().status == 'Menunggu Berkas'
+                  || existing().status == 'Ditolak PTSP'
+                )
+                && (
+                  (
+                    'dispatchedToSeksi' in existing()
+                    && existing().dispatchedToSeksi == true
+                    && incoming().status == 'Disposisi ke Seksi'
+                  )
+                  || (
+                    (!('dispatchedToSeksi' in existing()) || existing().dispatchedToSeksi == false)
+                    && incoming().status == 'Diproses Verifikasi'
+                  )
+                )
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status',
+                  'phone',
+                  'institution',
+                  'notes',
+                  'uploadedDocsCount',
+                  'adminNote',
+                  'updatedAt'
+                ])
+              )
             )
           )
         );
@@ -1147,10 +1415,30 @@ service cloud.firestore {
 
         allow update: if isValidId(ticketId)
           && isValidId(attachmentId)
-          && isAdmin()
-          && isValidTicketAttachment(incoming(), ticketId, attachmentId);
+          && isVerifiedUser()
+          && isValidTicketAttachment(incoming(), ticketId, attachmentId)
+          && (
+            isAdmin()
+            || (
+              existing().userId == request.auth.uid
+              && incoming().userId == existing().userId
+              && incoming().id == existing().id
+              && incoming().ticketId == existing().ticketId
+              && incoming().createdAt == existing().createdAt
+              && isOwnerTicketRevisionAllowed(ticketId)
+            )
+          );
 
-        allow delete: if isValidId(ticketId) && isValidId(attachmentId) && isAdmin();
+        allow delete: if isValidId(ticketId)
+          && isValidId(attachmentId)
+          && isVerifiedUser()
+          && (
+            isAdmin()
+            || (
+              existing().userId == request.auth.uid
+              && isOwnerTicketRevisionAllowed(ticketId)
+            )
+          );
       }
     }
 
@@ -1240,6 +1528,7 @@ service cloud.firestore {
               'metricsJson',
               'orgNodesJson',
               'footnote',
+              'isDeleted',
               'updatedByName',
               'updatedAt'
             ])
@@ -1247,6 +1536,59 @@ service cloud.firestore {
         );
 
       allow delete: if isValidId(docId)
+        && isVerifiedUser()
+        && (isAdmin() || isOperatorSeksiForUnit(existing().seksiUnitId));
+    }
+
+    match /serviceUnitConfigs/{unitId} {
+      allow get, list: if true;
+
+      allow create, update: if isValidId(unitId)
+        && isAdmin()
+        && isValidServiceUnitConfig(incoming(), unitId);
+
+      allow delete: if isValidId(unitId) && isAdmin();
+    }
+
+    match /infoUnitConfigs/{unitId} {
+      allow get, list: if true;
+
+      allow create: if isValidId(unitId)
+        && isVerifiedUser()
+        && isValidInfoUnitConfig(incoming(), unitId)
+        && (
+          isAdmin()
+          || (
+            isOperatorSeksiForUnit(incoming().seksiUnitId)
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+          )
+        );
+
+      allow update: if isValidId(unitId)
+        && isVerifiedUser()
+        && isValidInfoUnitConfig(incoming(), unitId)
+        && (
+          isAdmin()
+          || (
+            isOperatorSeksiForUnit(existing().seksiUnitId)
+            && incoming().id == existing().id
+            && incoming().seksiUnitId == existing().seksiUnitId
+            && incoming().infoUnitId == existing().infoUnitId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'shortTitle',
+              'description',
+              'externalUrl',
+              'updatedByName',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(unitId)
         && isVerifiedUser()
         && (isAdmin() || isOperatorSeksiForUnit(existing().seksiUnitId));
     }
@@ -1374,16 +1716,58 @@ service cloud.firestore {
     }
 
     match /systemSettings/{settingId} {
-      allow get: if isValidId(settingId) && (settingId == 'portalConfig' || isAdmin());
+      allow get: if isValidId(settingId) && (
+        settingId == 'portalConfig'
+        || isAdmin()
+        || (settingId == 'bsreTteConfig' && isPimpinan())
+      );
       allow list: if isAdmin();
 
       allow create, update: if isValidId(settingId)
-        && isAdmin()
-        && isValidPortalSystemSetting(incoming(), settingId)
-        && incoming().updatedBy == request.auth.token.email
-        && incoming().updatedAt == request.time;
+        && (
+          (
+            settingId == 'portalConfig'
+            && isAdmin()
+            && isValidPortalSystemSetting(incoming(), settingId)
+            && incoming().updatedBy == request.auth.token.email
+            && incoming().updatedAt == request.time
+          )
+          ||
+          (
+            settingId == 'bsreTteConfig'
+            && isValidBsreTteSetting(incoming(), settingId)
+            && (
+              isAdmin()
+              || (
+                isPimpinan()
+                && incoming().updatedBy == request.auth.token.email
+                && incoming().updatedAt == request.time
+              )
+            )
+          )
+        );
 
       allow delete: if isValidId(settingId) && isAdmin();
+    }
+
+    match /tteVerifications/{verificationCode} {
+      // Publik dapat memverifikasi keaslian dokumen tunggal via scan QR / kode verifikasi tanpa login (tanpa PII privat).
+      allow get: if isValidId(verificationCode);
+      // Daftar seluruh dokumen TTE hanya untuk Pimpinan atau Super Admin agar tidak dapat di-scrape publik.
+      allow list: if isAdmin() || isPimpinan();
+
+      allow create, update: if isValidId(verificationCode)
+        && isValidTteVerification(incoming(), verificationCode)
+        && (
+          isAdmin()
+          || (
+            isPimpinan()
+            && incoming().createdBy == request.auth.token.email
+            && incoming().createdAt == request.time
+          )
+        );
+
+      allow delete: if isValidId(verificationCode) && isAdmin();
     }
   }
 }

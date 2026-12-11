@@ -1,78 +1,126 @@
-import { BadgeCheck, CheckCircle2, FileCheck2, Printer, ShieldCheck, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
+import {
+  BadgeCheck,
+  Check,
+  Copy,
+  ExternalLink,
+  FileCheck2,
+  Printer,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import { KemenagEmblem } from '@/src/components/KemenagEmblem';
 import { OFFICE_INFO } from '@/src/data/kemenagData';
-import type { CloudPtspTicketRecord } from '@/src/firebase';
+import {
+  buildTteVerificationUrl,
+  type BsreTteConfigRecord,
+  type CloudPtspTicketRecord,
+} from '@/src/firebase';
 import { buildOfficialTteDocument } from '@/src/utils/serviceDocumentTemplates';
+import { useAuthRole } from '@/src/context/AuthRoleContext';
 
-function DeterministicQrSvg({ seed }: { seed: string }) {
-  const size = 21;
-  let hash = 5381;
-  for (let i = 0; i < seed.length; i += 1) {
-    hash = ((hash << 5) + hash + seed.charCodeAt(i)) >>> 0;
-  }
+function ScannableTteQrCode({
+  url,
+  isEndorsed,
+}: {
+  url: string;
+  isEndorsed: boolean;
+}) {
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
 
-  const isFinder = (r: number, c: number) => {
-    const inTopLeft = r < 7 && c < 7;
-    const inTopRight = r < 7 && c >= size - 7;
-    const inBottomLeft = r >= size - 7 && c < 7;
-    if (!inTopLeft && !inTopRight && !inBottomLeft) return null;
-    const lr = r >= size - 7 ? r - (size - 7) : r;
-    const lc = c >= size - 7 ? c - (size - 7) : c;
-    if (lr === 0 || lr === 6 || lc === 0 || lc === 6) return true;
-    if (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4) return true;
-    return false;
-  };
+  useEffect(() => {
+    let active = true;
+    QRCode.toDataURL(url, {
+      width: 240,
+      margin: 1,
+      errorCorrectionLevel: 'M',
+      color: {
+        dark: isEndorsed ? '#064e3b' : '#78350f',
+        light: '#ffffff',
+      },
+    })
+      .then((dataUrl) => {
+        if (active) setQrDataUrl(dataUrl);
+      })
+      .catch(() => {
+        if (active) setQrDataUrl('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [url, isEndorsed]);
 
-  const rects: { x: number; y: number }[] = [];
-  for (let r = 0; r < size; r += 1) {
-    for (let c = 0; c < size; c += 1) {
-      const finder = isFinder(r, c);
-      if (finder !== null) {
-        if (finder) rects.push({ x: c, y: r });
-        continue;
-      }
-      const mix = ((hash ^ (r * 37 + c * 17)) * 2654435761) >>> 0;
-      if ((mix & 3) === 0 || (mix & 5) === 5) {
-        rects.push({ x: c, y: r });
-      }
-    }
+  if (!qrDataUrl) {
+    return (
+      <div
+        className="w-20 h-20 shrink-0 rounded bg-white border border-slate-300 flex items-center justify-center text-[9px] font-mono text-slate-400"
+        aria-label="Memuat Kode QR Verifikasi TTE"
+      >
+        QR TTE
+      </div>
+    );
   }
 
   return (
-    <svg
-      viewBox={`0 0 ${size} ${size}`}
-      className="w-16 h-16 shrink-0 rounded bg-white p-1 border border-slate-300"
-      aria-label="Kode QR Verifikasi TTE"
-    >
-      <rect width={size} height={size} fill="#ffffff" />
-      {rects.map((pt) => (
-        <rect
-          key={`${pt.x}-${pt.y}`}
-          x={pt.x}
-          y={pt.y}
-          width={1}
-          height={1}
-          fill="#064e3b"
-        />
-      ))}
-    </svg>
+    <img
+      src={qrDataUrl}
+      alt="Kode QR Verifikasi Keaslian TTE BSrE"
+      className="w-20 h-20 shrink-0 rounded bg-white p-1 border border-slate-300 object-contain"
+    />
   );
 }
 
 export function OfficialTteDocumentModal({
   ticket,
   mode,
+  bsreCertInfo,
+  canEndorseNow = false,
+  endorsingNow = false,
+  onEndorseNow,
   onClose,
 }: {
   ticket: CloudPtspTicketRecord | null;
   mode: 'resi' | 'tte';
+  bsreCertInfo?: Pick<
+    BsreTteConfigRecord,
+    | 'certificateCommonName'
+    | 'certificateOrganization'
+    | 'certificateCountry'
+    | 'certificateSerial'
+    | 'certificateDescription'
+  >;
+  canEndorseNow?: boolean;
+  endorsingNow?: boolean;
+  onEndorseNow?: () => void | Promise<void>;
   onClose: () => void;
 }) {
+  const { serviceUnits } = useAuthRole();
+  const [copiedUrl, setCopiedUrl] = useState(false);
+
   if (!ticket) return null;
 
-  const docData = buildOfficialTteDocument(ticket);
+  void bsreCertInfo;
+  const docData = buildOfficialTteDocument(ticket, serviceUnits);
+  const verificationUrl = buildTteVerificationUrl(docData.verificationCode);
   const displayStatus =
     ticket.status === 'Diproses Verifikasi' ? 'Menunggu Verifikasi' : ticket.status;
+
+  const handleCopyVerifyLink = () => {
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(verificationUrl).then(() => {
+        setCopiedUrl(true);
+        window.setTimeout(() => setCopiedUrl(false), 2000);
+      });
+    }
+  };
+
+  const handleOpenInAppVerification = () => {
+    onClose();
+    window.dispatchEvent(
+      new CustomEvent('kemenag:open-tte-verify', { detail: docData.verificationCode })
+    );
+  };
 
   return (
     <div
@@ -112,7 +160,42 @@ export function OfficialTteDocumentModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {mode === 'tte' && !docData.isEndorsed && canEndorseNow && onEndorseNow && (
+              <button
+                type="button"
+                disabled={endorsingNow}
+                onClick={() => void onEndorseNow()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-bold whitespace-nowrap shrink-0 shadow-xs"
+              >
+                <BadgeCheck className="w-3.5 h-3.5" />
+                <span>{endorsingNow ? 'Mengesahkan TTE...' : 'Sahkan TTE Sekarang'}</span>
+              </button>
+            )}
+            {mode === 'tte' && docData.isEndorsed && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleCopyVerifyLink}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold whitespace-nowrap shrink-0"
+                >
+                  {copiedUrl ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>{copiedUrl ? 'Link Disalin' : 'Salin Link QR'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenInAppVerification}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-600 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 text-xs font-bold whitespace-nowrap shrink-0"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Cek Verifikasi TTE</span>
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={() => window.print()}
@@ -210,13 +293,15 @@ export function OfficialTteDocumentModal({
             <div className="print-tte-sheet bg-white text-slate-900 border border-slate-300 rounded-xl p-6 sm:p-10 space-y-6 shadow-sm print:border-0 print:rounded-none print:shadow-none font-serif-editorial">
               {/* Banner status draf jika belum TTE Sah */}
               {!docData.isEndorsed && (
-                <div className="font-sans rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 flex items-center gap-2 print:hidden">
-                  <ShieldCheck className="w-4 h-4 shrink-0 text-amber-700" />
-                  <span>
-                    <strong>Draf Pratinjau Sebelum Pengesahan TTE:</strong> Dokumen ini akan
-                    berstatus sah setelah Pimpinan menekan tombol{' '}
-                    <strong>Sahkan TTE Pimpinan (Selesai)</strong>.
-                  </span>
+                <div className="font-sans rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2 print:hidden">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 shrink-0 text-amber-700" />
+                    <span>
+                      <strong>Draf Pratinjau Sebelum Pengesahan TTE:</strong> Tekan{' '}
+                      <strong>Sahkan TTE Sekarang</strong> agar QR Code otomatis terdaftar aktif
+                      di sistem verifikasi publik.
+                    </span>
+                  </div>
                 </div>
               )}
 
@@ -230,14 +315,11 @@ export function OfficialTteDocumentModal({
                   <p className="text-sm sm:text-base font-extrabold uppercase tracking-tight text-slate-950">
                     {OFFICE_INFO.officialName}
                   </p>
-                  <p className="text-[11px] sm:text-xs font-semibold text-slate-700">
-                    {docData.unitSectionName}
-                  </p>
                   <p className="text-[11px] text-slate-600">
                     {OFFICE_INFO.address} · Telp. {OFFICE_INFO.phone}
                   </p>
                   <p className="text-[11px] text-slate-600">
-                    Email: {OFFICE_INFO.email} · Layanan PTSP: {OFFICE_INFO.ptspEmail}
+                    Email Resmi: {OFFICE_INFO.email}
                   </p>
                 </div>
               </header>
@@ -249,9 +331,6 @@ export function OfficialTteDocumentModal({
                 </h1>
                 <p className="font-mono-tabular text-xs font-bold text-slate-800">
                   Nomor: {docData.docNumber}
-                </p>
-                <p className="font-sans text-[11px] text-slate-600">
-                  {docData.docSubHeading}
                 </p>
               </section>
 
@@ -303,48 +382,11 @@ export function OfficialTteDocumentModal({
                 </ol>
               </section>
 
-              {/* RINGKASAN KELENGKAPAN BERKAS TERVERIFIKASI */}
-              <section className="font-sans border border-slate-200 rounded-lg p-3.5 bg-slate-50/70 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-bold text-slate-800">
-                    Kelengkapan Persyaratan Terverifikasi Seksi
-                  </span>
-                  <span className="font-mono-tabular font-bold text-emerald-800">
-                    {docData.verifiedRequirements.filter((r) => r.checked).length} /{' '}
-                    {docData.verifiedRequirements.length} syarat valid
-                  </span>
-                </div>
-                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-slate-700">
-                  {docData.verifiedRequirements.map((req, idx) => (
-                    <li key={idx} className="flex items-start gap-1.5">
-                      <CheckCircle2
-                        className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
-                          req.checked ? 'text-emerald-700' : 'text-slate-300'
-                        }`}
-                      />
-                      <span>{req.label}</span>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-
               {/* PENUTUP & BLOK TANDA TANGAN ELEKTRONIK (TTE) */}
               <section className="space-y-5 text-[13px] leading-relaxed text-slate-900">
                 <p className="text-justify">{docData.closingParagraph}</p>
 
-                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 pt-2 font-sans">
-                  <div className="text-[11px] text-slate-600 space-y-1 max-w-xs">
-                    <p className="font-bold text-slate-800">
-                      Kode Verifikasi Elektronik:
-                    </p>
-                    <p className="font-mono-tabular font-bold text-emerald-800">
-                      {docData.verificationCode}
-                    </p>
-                    <p>
-                      Tiket: <span className="font-mono-tabular">{ticket.ticketNo}</span>
-                    </p>
-                  </div>
-
+                <div className="flex justify-end pt-2 font-sans">
                   <div className="w-full sm:w-96 space-y-2">
                     <div className="text-xs space-y-0.5">
                       <p>Puruk Cahu, {docData.signedAtLabel}</p>
@@ -353,7 +395,7 @@ export function OfficialTteDocumentModal({
                       </p>
                     </div>
 
-                    {/* Kotak Stempel TTE BSrE */}
+                    {/* Kotak Stempel TTE BSrE + QR Code Standar Asli */}
                     <div
                       className={`rounded-lg border-2 p-2.5 flex items-center gap-3 ${
                         docData.isEndorsed
@@ -361,10 +403,21 @@ export function OfficialTteDocumentModal({
                           : 'border-dashed border-amber-500 bg-amber-50/60'
                       }`}
                     >
-                      <DeterministicQrSvg seed={docData.verificationCode} />
+                      <ScannableTteQrCode
+                        url={verificationUrl}
+                        isEndorsed={docData.isEndorsed}
+                      />
                       <div className="min-w-0 space-y-0.5 text-[11px]">
-                        <div className="flex items-center gap-1 font-extrabold uppercase tracking-wide text-emerald-900">
-                          <BadgeCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+                        <div
+                          className={`flex items-center gap-1 font-extrabold uppercase tracking-wide ${
+                            docData.isEndorsed ? 'text-emerald-900' : 'text-amber-900'
+                          }`}
+                        >
+                          <BadgeCheck
+                            className={`w-4 h-4 shrink-0 ${
+                              docData.isEndorsed ? 'text-emerald-700' : 'text-amber-600'
+                            }`}
+                          />
                           <span>
                             {docData.isEndorsed
                               ? 'Ditandatangani Secara Elektronik'
@@ -380,13 +433,10 @@ export function OfficialTteDocumentModal({
               </section>
 
               {/* FOOTER UU ITE */}
-              <footer className="font-sans border-t border-slate-300 pt-3 text-[10px] text-slate-500 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+              <footer className="font-sans border-t border-slate-300 pt-3 text-[10px] text-slate-500">
                 <span>
                   Sesuai UU ITE No. 11 Tahun 2008 Pasal 5 Ayat (1), dokumen elektronik ini
                   merupakan alat bukti hukum yang sah.
-                </span>
-                <span className="font-mono-tabular font-semibold text-slate-700 shrink-0">
-                  PTSP Kemenag Kab. Murung Raya
                 </span>
               </footer>
             </div>

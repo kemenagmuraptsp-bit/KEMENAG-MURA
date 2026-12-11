@@ -26,7 +26,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useAuthRole } from '@/src/context/AuthRoleContext';
-import { EXTERNAL_APPS, OFFICE_INFO, SERVICE_UNITS } from '@/src/data/kemenagData';
+import { EXTERNAL_APPS, OFFICE_INFO } from '@/src/data/kemenagData';
 import { NewsArticle, PageView, ServiceUnit, SubService } from '@/src/types';
 import {
   HERO_FACADE_HEIGHT,
@@ -183,7 +183,7 @@ export function PtspInteractiveHero({
   onSelectSubService,
   onSelectArticle,
 }: PtspInteractiveHeroProps) {
-  const { isVerifiedEmployee, openLoginModal, user, newsArticles } = useAuthRole();
+  const { isVerifiedEmployee, openLoginModal, user, newsArticles, serviceUnits } = useAuthRole();
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
   const [subSearch, setSubSearch] = useState<string>('');
   const [hoveredDirectory, setHoveredDirectory] = useState<string | null>(null);
@@ -199,7 +199,7 @@ export function PtspInteractiveHero({
   const [cameraZooming, setCameraZooming] = useState<boolean>(false);
 
   // Honeycomb super slow-motion 1-by-1 reveal state
-  const [revealedHexCount, setRevealedHexCount] = useState<number>(SERVICE_UNITS.length);
+  const [revealedHexCount, setRevealedHexCount] = useState<number>(serviceUnits.length);
   const [hoveredHexId, setHoveredHexId] = useState<string | null>(null);
   const [hiveAnimKey, setHiveAnimKey] = useState<number>(0);
 
@@ -252,8 +252,8 @@ export function PtspInteractiveHero({
   };
 
   const activeUnit = useMemo(
-    () => (selectedUnitId ? SERVICE_UNITS.find((u) => u.id === selectedUnitId) || null : null),
-    [selectedUnitId]
+    () => (selectedUnitId ? serviceUnits.find((u) => u.id === selectedUnitId) || null : null),
+    [selectedUnitId, serviceUnits]
   );
 
   const filteredSubServices = useMemo(() => {
@@ -282,13 +282,13 @@ export function PtspInteractiveHero({
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     if (prefersReduced) {
-      setRevealedHexCount(SERVICE_UNITS.length);
+      setRevealedHexCount(serviceUnits.length);
       return;
     }
 
     setHiveAnimKey((k) => k + 1);
     setRevealedHexCount(0);
-    SERVICE_UNITS.forEach((_, idx) => {
+    serviceUnits.forEach((_, idx) => {
       const id = window.setTimeout(() => {
         setRevealedHexCount(idx + 1);
       }, 180 + idx * 460);
@@ -499,8 +499,8 @@ export function PtspInteractiveHero({
   };
 
   const isDoorStage = stage === 'depan' || stage === 'entering';
-  const row1Units = SERVICE_UNITS.slice(0, 3);
-  const row2Units = SERVICE_UNITS.slice(3, 6);
+  const row1Units = serviceUnits.slice(0, 3);
+  const row2Units = serviceUnits.slice(3, 6);
 
   const renderHexUnitCell = (unit: ServiceUnit, globalIndex: number) => {
     const Icon = SERVICE_ICONS[unit.id] || Building2;

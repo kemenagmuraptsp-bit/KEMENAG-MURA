@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
 import { X, CheckCircle2, Clock, FileCheck2, MapPin, ThumbsUp, Lightbulb, Sparkles, Eye } from 'lucide-react';
-import { ServiceUnit, NewsArticle, GalleryItem, PTSPTicket } from '@/src/types';
+import {
+  getSubServiceRequirementConfigs,
+  ServiceUnit,
+  NewsArticle,
+  GalleryItem,
+  PTSPTicket,
+} from '@/src/types';
 import { SafeImage } from '@/src/components/SafeImage';
 import { useAuthRole } from '@/src/context/AuthRoleContext';
 import { createCloudPtspTicket, type TicketAttachmentDraft } from '@/src/firebase';
@@ -62,6 +68,8 @@ export function ServiceDetailModal({ unit, onClose, onTicketCreated }: ServiceMo
   const activeSub =
     unit.subServices.find((s) => s.id === selectedSubId) || unit.subServices[0];
 
+  if (!activeSub) return null;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !isEligibleUser) {
@@ -84,6 +92,19 @@ export function ServiceDetailModal({ unit, onClose, onTicketCreated }: ServiceMo
     }
     if (!applicantName.trim() || !phone.trim() || phone.trim().length < 8) {
       setFormError('Mohon lengkapi nama pemohon dan nomor WhatsApp aktif.');
+      return;
+    }
+
+    const reqConfigs = getSubServiceRequirementConfigs(activeSub);
+    const missingRequired = reqConfigs.filter(
+      (cfg, idx) => cfg.required && !attachmentsByReq[idx]
+    );
+    if (missingRequired.length > 0) {
+      setFormError(
+        `Mohon unggah berkas wajib berikut terlebih dahulu: ${missingRequired
+          .map((c) => c.label)
+          .join('; ')}.`
+      );
       return;
     }
 
@@ -265,6 +286,7 @@ export function ServiceDetailModal({ unit, onClose, onTicketCreated }: ServiceMo
               <RequirementUploadSection
                 title="Persyaratan Administrasi & Unggah Berkas"
                 requirements={activeSub.requirements}
+                requirementConfigs={activeSub.requirementConfigs}
                 attachmentsByIndex={attachmentsByReq}
                 onChangeAttachment={(idx, att) =>
                   setAttachmentsByReq((prev) => {
@@ -439,6 +461,7 @@ export function ServiceDetailModal({ unit, onClose, onTicketCreated }: ServiceMo
 
               <RequirementUploadSection
                 requirements={activeSub.requirements}
+                requirementConfigs={activeSub.requirementConfigs}
                 attachmentsByIndex={attachmentsByReq}
                 onChangeAttachment={(idx, att) =>
                   setAttachmentsByReq((prev) => {

@@ -1,13 +1,21 @@
 import { OFFICE_INFO, SERVICE_UNITS } from '@/src/data/kemenagData';
+import type { RequirementFileType, ServiceUnit } from '@/src/types';
 import type {
   CloudPtspTicketRecord,
   TicketAttachmentDraft,
   TicketAttachmentMimeType,
 } from '@/src/firebase';
 
-const MAX_DATA_URL_CHARS = 780000;
-const MAX_PDF_BYTES = 560 * 1024;
+const MAX_DATA_URL_CHARS = 950000;
+const DEFAULT_MAX_KB = 560;
+const MIN_CONFIGURED_KB = 50;
+const MAX_CONFIGURED_KB = 700;
 const MAX_IMAGE_RAW_BYTES = 10 * 1024 * 1024;
+
+export interface PrepareAttachmentOptions {
+  allowedTypes?: RequirementFileType;
+  maxSizeKb?: number;
+}
 
 export function formatAttachmentBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -57,11 +65,13 @@ function loadImageElement(src: string): Promise<HTMLImageElement> {
 
 async function compressImageToDataUrl(
   file: File,
-  preferredMime: 'image/jpeg' | 'image/png' | 'image/webp'
+  preferredMime: 'image/jpeg' | 'image/png' | 'image/webp',
+  maxDataUrlChars: number,
+  maxSizeKb: number
 ): Promise<{ dataUrl: string; mimeType: TicketAttachmentMimeType }> {
   const originalDataUrl = await readFileAsDataUrl(file);
   if (
-    originalDataUrl.length <= MAX_DATA_URL_CHARS &&
+    originalDataUrl.length <= maxDataUrlChars &&
     /^data:(image\/jpeg|image\/png|image\/webp);base64,[A-Za-z0-9+/=]+$/.test(originalDataUrl)
   ) {
     return { dataUrl: originalDataUrl, mimeType: preferredMime };
@@ -74,8 +84,8 @@ async function compressImageToDataUrl(
     throw new Error('Peramban tidak mendukung kompresi gambar otomatis.');
   }
 
-  const maxDims = [1400, 1100, 880, 680];
-  const qualities = [0.82, 0.68, 0.54, 0.42];
+  const maxDims = [1400, 1100, 880, 680, 520];
+  const qualities = [0.82, 0.68, 0.54, 0.42, 0.3];
 
   for (const maxDim of maxDims) {
     const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
@@ -87,26 +97,50 @@ async function compressImageToDataUrl(
 
     for (const q of qualities) {
       const compressed = canvas.toDataURL('image/jpeg', q);
-      if (compressed.length <= MAX_DATA_URL_CHARS) {
+      if (compressed.length <= maxDataUrlChars) {
         return { dataUrl: compressed, mimeType: 'image/jpeg' };
       }
     }
   }
 
   throw new Error(
-    'Ukuran gambar masih terlalu besar setelah dikompresi. Gunakan foto beresolusi lebih ringkas.'
+    `Ukuran gambar masih melebihi batas ${maxSizeKb} KB setelah dikompresi. Gunakan foto beresolusi lebih ringkas.`
   );
 }
 
 export async function prepareRequirementAttachmentFile(
   file: File,
   requirementIndex: number,
-  requirementLabel: string
+  requirementLabel: string,
+  options?: PrepareAttachmentOptions
 ): Promise<TicketAttachmentDraft> {
+  const allowedTypes: RequirementFileType = options?.allowedTypes ?? 'pdf_and_image';
+  const configuredKb = Math.min(
+    MAX_CONFIGURED_KB,
+    Math.max(MIN_CONFIGURED_KB, Math.round(Number(options?.maxSizeKb) || DEFAULT_MAX_KB))
+  );
+  const maxPdfBytes = configuredKb * 1024;
+  // Base64 overhead is ~4/3 plus data URL prefix
+  const maxDataUrlChars = Math.min(
+    955000,
+    Math.round(maxPdfBytes * 1.38) + 64
+  );
+
   const detectedMime = inferAttachmentMimeType(file);
   if (!detectedMime) {
     throw new Error(
       'Format berkas tidak didukung. Unggah berkas berformat PDF, JPG, PNG, atau WEBP.'
+    );
+  }
+
+  if (allowedTypes === 'pdf_only' && detectedMime !== 'application/pdf') {
+    throw new Error(
+      `Persyaratan "${requirementLabel}" hanya menerima berkas PDF (.pdf).`
+    );
+  }
+  if (allowedTypes === 'image_only' && detectedMime === 'application/pdf') {
+    throw new Error(
+      `Persyaratan "${requirementLabel}" hanya menerima berkas gambar (JPG, PNG, atau WEBP).`
     );
   }
 
@@ -115,9 +149,9 @@ export async function prepareRequirementAttachmentFile(
   }
 
   if (detectedMime === 'application/pdf') {
-    if (file.size > MAX_PDF_BYTES) {
+    if (file.size > maxPdfBytes) {
       throw new Error(
-        `Ukuran PDF "${file.name}" (${formatAttachmentBytes(file.size)}) melebihi batas maksimal 560 KB per berkas. Silakan kompres PDF terlebih dahulu.`
+        `Ukuran PDF "${file.name}" (${formatAttachmentBytes(file.size)}) melebihi batas maksimal ${configuredKb} KB per berkas. Silakan kompres PDF terlebih dahulu.`
       );
     }
     const rawDataUrl = await readFileAsDataUrl(file);
@@ -125,8 +159,10 @@ export async function prepareRequirementAttachmentFile(
     const commaIdx = rawDataUrl.indexOf(',');
     const base64Part = commaIdx >= 0 ? rawDataUrl.slice(commaIdx + 1).replace(/\s+/g, '') : '';
     const dataUrl = `data:application/pdf;base64,${base64Part}`;
-    if (dataUrl.length > 800000 || !base64Part) {
-      throw new Error('Ukuran PDF terenkode melebihi batas penyimpanan daring (maks 560 KB).');
+    if (dataUrl.length > MAX_DATA_URL_CHARS || dataUrl.length > maxDataUrlChars || !base64Part) {
+      throw new Error(
+        `Ukuran PDF terenkode melebihi batas penyimpanan daring (maks ${configuredKb} KB).`
+      );
     }
     return {
       requirementIndex,
@@ -139,10 +175,15 @@ export async function prepareRequirementAttachmentFile(
   }
 
   if (file.size > MAX_IMAGE_RAW_BYTES) {
-    throw new Error('Ukuran gambar melebihi batas maksimal 10 MB.');
+    throw new Error('Ukuran gambar mentah melebihi batas maksimal 10 MB.');
   }
 
-  const { dataUrl, mimeType } = await compressImageToDataUrl(file, detectedMime);
+  const { dataUrl, mimeType } = await compressImageToDataUrl(
+    file,
+    detectedMime,
+    maxDataUrlChars,
+    configuredKb
+  );
   return {
     requirementIndex,
     requirementLabel,
@@ -1256,11 +1297,15 @@ const SERVICE_DOC_SPECS: Record<string, SubServiceDocSpec> = {
   },
 };
 
-function resolveTicketRequirementsWithFlags(ticket: CloudPtspTicketRecord): {
+function resolveTicketRequirementsWithFlags(
+  ticket: CloudPtspTicketRecord,
+  customUnits?: ServiceUnit[]
+): {
   label: string;
   checked: boolean;
 }[] {
-  const unit = SERVICE_UNITS.find((u) => u.id === ticket.unitId);
+  const pool = customUnits && customUnits.length > 0 ? customUnits : SERVICE_UNITS;
+  const unit = pool.find((u) => u.id === ticket.unitId);
   const sub =
     unit?.subServices.find((s) => s.id === ticket.subServiceId) ||
     unit?.subServices.find((s) => s.title.toLowerCase() === ticket.serviceTitle.toLowerCase());
@@ -1291,7 +1336,8 @@ function generateVerificationHash(ticket: CloudPtspTicketRecord, docNumber: stri
 }
 
 export function buildOfficialTteDocument(
-  ticket: CloudPtspTicketRecord
+  ticket: CloudPtspTicketRecord,
+  customUnits?: ServiceUnit[]
 ): OfficialTteDocumentModel {
   const spec = SERVICE_DOC_SPECS[ticket.subServiceId];
   const fallback = getDefaultKlasifikasiByUnit(ticket.unitId);
@@ -1361,7 +1407,7 @@ export function buildOfficialTteDocument(
       decisionTitle: spec.decisionTitle,
       decisionClauses: spec.decisionClauses(ticket),
       closingParagraph: spec.closingParagraph,
-      verifiedRequirements: resolveTicketRequirementsWithFlags(ticket),
+      verifiedRequirements: resolveTicketRequirementsWithFlags(ticket, customUnits),
       signerName,
       signerTitle,
       signerNip,
@@ -1400,7 +1446,7 @@ export function buildOfficialTteDocument(
     ],
     closingParagraph:
       'Demikian dokumen resmi ini diterbitkan dan ditandatangani secara elektronik untuk dipergunakan sebagaimana mestinya.',
-    verifiedRequirements: resolveTicketRequirementsWithFlags(ticket),
+    verifiedRequirements: resolveTicketRequirementsWithFlags(ticket, customUnits),
     signerName,
     signerTitle,
     signerNip,

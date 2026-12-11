@@ -32,10 +32,10 @@ import {
   Loader2,
   UserCheck,
   LogIn,
+  Wrench,
 } from 'lucide-react';
 import {
   OFFICE_INFO,
-  SERVICE_UNITS,
   GALLERY_ITEMS,
   VIDEO_ITEMS,
   PPID_DOCUMENTS,
@@ -48,11 +48,15 @@ import {
   PTSPTicket,
   ComplaintSubmission,
   PageView,
+  getSubServiceRequirementConfigs,
   type SatkerClassification,
 } from '@/src/types';
 import { SafeImage } from '@/src/components/SafeImage';
 import { UnitServicesCatalog } from '@/src/components/UnitServicesCatalog';
-import { TicketAttachmentPreviewModal } from '@/src/components/RequirementUploadSection';
+import {
+  RequirementUploadSection,
+  TicketAttachmentPreviewModal,
+} from '@/src/components/RequirementUploadSection';
 import { OfficialTteDocumentModal } from '@/src/components/OfficialTteDocumentModal';
 import { formatAttachmentBytes } from '@/src/utils/serviceDocumentTemplates';
 import { useAuthRole } from '@/src/context/AuthRoleContext';
@@ -64,6 +68,7 @@ import {
   SATKER_NEWS_CLASSIFICATIONS,
   deriveSatkerClassification,
   fetchTicketAttachments,
+  resubmitRejectedPtspTicket,
   subscribePtspTickets,
   submitCloudPublicComplaint,
   subscribePublicComplaints,
@@ -76,6 +81,7 @@ import {
   type CloudPublicComplaintRecord,
   type CloudSpanLaporRecord,
   type CloudSkmResponseRecord,
+  type TicketAttachmentDraft,
 } from '@/src/firebase';
 
 function PageHeader({
@@ -110,10 +116,10 @@ function PageHeader({
 /* 1. PROFIL VIEW                                                             */
 /* -------------------------------------------------------------------------- */
 export function ProfilView({ onNavigate }: { onNavigate: (v: PageView) => void }) {
-  const { isMasyarakatLogin } = useAuthRole();
+  const { isMasyarakatLogin, serviceUnits } = useAuthRole();
   const visibleUnits = isMasyarakatLogin
-    ? SERVICE_UNITS.filter((u) => u.id !== 'kepegawaian')
-    : SERVICE_UNITS;
+    ? serviceUnits.filter((u) => u.id !== 'kepegawaian')
+    : serviceUnits;
 
   return (
     <div className="bg-white">
@@ -291,6 +297,7 @@ export function LayananView({
     isMasyarakatLogin,
     myVerifiedEmployee,
     guestVisitor,
+    serviceUnits,
     adminConsoleTriggerCount,
     operatorConsoleTriggerCount,
   } = useAuthRole();
@@ -310,6 +317,17 @@ export function LayananView({
   const [historyPreviewAtt, setHistoryPreviewAtt] = useState<CloudPtspTicketAttachment | null>(
     null
   );
+  const [repairTicket, setRepairTicket] = useState<CloudPtspTicketRecord | null>(null);
+  const [repairPhone, setRepairPhone] = useState('');
+  const [repairInstitution, setRepairInstitution] = useState('');
+  const [repairNotes, setRepairNotes] = useState('');
+  const [repairAttachments, setRepairAttachments] = useState<
+    Record<number, TicketAttachmentDraft>
+  >({});
+  const [repairLoadingAtts, setRepairLoadingAtts] = useState(false);
+  const [repairSubmitting, setRepairSubmitting] = useState(false);
+  const [repairError, setRepairError] = useState('');
+  const [repairSuccessMsg, setRepairSuccessMsg] = useState('');
 
   useEffect(() => {
     if (!historyAttTicket) {
@@ -374,16 +392,16 @@ export function LayananView({
   }, [user, isEligibleUser, isAdmin, isPimpinan]);
 
   const availableUnits = isMasyarakatLogin
-    ? SERVICE_UNITS.filter((u) => u.id !== 'kepegawaian')
-    : SERVICE_UNITS;
+    ? serviceUnits.filter((u) => u.id !== 'kepegawaian')
+    : serviceUnits;
   const activeUnit =
     availableUnits.find((u) => u.id === selectedUnitId) || availableUnits[0];
   const activeSub =
-    activeUnit.subServices.find((s) => s.id === selectedSubId) ||
-    activeUnit.subServices[0];
+    activeUnit?.subServices.find((s) => s.id === selectedSubId) ||
+    activeUnit?.subServices[0];
 
   const isSelfServiceInfo =
-    activeSub.id === 'bi-kalkulator-zakat' || activeSub.id === 'bi-jadwal-sholat';
+    activeSub?.id === 'bi-kalkulator-zakat' || activeSub?.id === 'bi-jadwal-sholat';
 
   const queryLower = ticketQuery.trim().toLowerCase();
   const matchedCloudTickets = queryLower
@@ -403,6 +421,98 @@ export function LayananView({
           t.serviceTitle.toLowerCase().includes(queryLower)
       )
     : tickets;
+
+  const openRepairModal = (ticket: CloudPtspTicketRecord) => {
+    setRepairTicket(ticket);
+    setRepairPhone(ticket.phone || '');
+    setRepairInstitution(ticket.institution || '');
+    setRepairNotes(ticket.notes || '');
+    setRepairAttachments({});
+    setRepairError('');
+    setRepairSuccessMsg('');
+    setRepairLoadingAtts(true);
+    fetchTicketAttachments(ticket.id)
+      .then((rows) => {
+        const nextMap: Record<number, TicketAttachmentDraft> = {};
+        rows.forEach((att) => {
+          nextMap[att.requirementIndex] = {
+            requirementIndex: att.requirementIndex,
+            requirementLabel: att.requirementLabel,
+            fileName: att.fileName,
+            mimeType: att.mimeType,
+            fileSize: att.fileSize,
+            dataUrl: att.dataUrl,
+          };
+        });
+        setRepairAttachments(nextMap);
+      })
+      .catch((err) => {
+        setRepairError(
+          err instanceof Error ? err.message : 'Gagal memuat berkas lama untuk perbaikan.'
+        );
+      })
+      .finally(() => {
+        setRepairLoadingAtts(false);
+      });
+  };
+
+  const repairServiceMeta = repairTicket
+    ? (() => {
+        const unit = serviceUnits.find((u) => u.id === repairTicket.unitId);
+        const sub = unit?.subServices.find((s) => s.id === repairTicket.subServiceId);
+        const fallbackReqs = sub?.requirements ?? [
+          'Surat Permohonan Resmi yang telah diperbaiki / ditandatangani pemohon',
+          'Identitas Pemohon (KTP / Kartu Pegawai / Surat Tugas)',
+          'Dokumen Pendukung Kelengkapan Usulan Sesuai Catatan Petugas',
+        ];
+        return {
+          requirements: fallbackReqs,
+          requirementConfigs: sub?.requirementConfigs,
+        };
+      })()
+    : null;
+
+  const handleSubmitRepair = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !repairTicket || !repairServiceMeta) return;
+    setRepairError('');
+
+    if (repairPhone.trim().length < 6) {
+      setRepairError('Nomor HP / WhatsApp aktif wajib diisi minimal 6 karakter.');
+      return;
+    }
+
+    const reqConfigs = getSubServiceRequirementConfigs(repairServiceMeta);
+    const missingIdx = reqConfigs.findIndex((cfg, idx) => cfg.required && !repairAttachments[idx]);
+    if (missingIdx >= 0) {
+      setRepairError(
+        `Berkas wajib ke-${missingIdx + 1} (${reqConfigs[missingIdx].label}) belum diunggah.`
+      );
+      return;
+    }
+
+    setRepairSubmitting(true);
+    try {
+      const nextStatus = await resubmitRejectedPtspTicket({
+        user,
+        ticket: repairTicket,
+        phone: repairPhone,
+        institution: repairInstitution,
+        notes: repairNotes,
+        attachments: Object.values(repairAttachments),
+      });
+      setRepairSuccessMsg(
+        `Perbaikan tiket ${repairTicket.ticketNo} berhasil dikirim ulang. Status tiket kini "${nextStatus}" untuk diperiksa kembali oleh petugas.`
+      );
+      setRepairTicket(null);
+    } catch (err) {
+      setRepairError(
+        err instanceof Error ? err.message : 'Gagal mengirim ulang perbaikan permohonan.'
+      );
+    } finally {
+      setRepairSubmitting(false);
+    }
+  };
 
   return (
     <div className="bg-white dark:bg-slate-950">
@@ -523,6 +633,22 @@ export function LayananView({
                 />
               </div>
 
+              {repairSuccessMsg && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 dark:bg-emerald-950/50 dark:border-emerald-800 px-4 py-3 text-xs font-semibold text-emerald-900 dark:text-emerald-200 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
+                    <span>{repairSuccessMsg}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setRepairSuccessMsg('')}
+                    className="text-emerald-800 dark:text-emerald-300 font-bold hover:underline shrink-0"
+                  >
+                    Tutup
+                  </button>
+                </div>
+              )}
+
               {user && (
                 <div className="space-y-2">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-400">
@@ -533,6 +659,12 @@ export function LayananView({
                       {matchedCloudTickets.map((t) => {
                         const isTteReady =
                           t.status === 'TTE Sah (Selesai)' || t.status === 'Selesai';
+                        const isNeedsRepair =
+                          t.userId === user.uid &&
+                          (t.status === 'Ditolak Seksi' ||
+                            t.status === 'Perlu Revisi' ||
+                            t.status === 'Menunggu Berkas' ||
+                            t.status === 'Ditolak PTSP');
                         return (
                           <div
                             key={t.id}
@@ -560,7 +692,13 @@ export function LayananView({
                                 {t.dispatchedUnitTitle || t.unitTitle} · {t.submittedAtLabel}
                               </p>
                               {t.adminNote && (
-                                <p className="text-[11px] text-amber-800 dark:text-amber-300 font-medium pt-0.5">
+                                <p
+                                  className={`text-[11px] font-medium pt-0.5 ${
+                                    t.status === 'Ditolak Seksi' || t.status === 'Ditolak PTSP'
+                                      ? 'text-rose-700 dark:text-rose-300'
+                                      : 'text-amber-800 dark:text-amber-300'
+                                  }`}
+                                >
                                   Catatan Petugas: {t.adminNote}
                                 </p>
                               )}
@@ -572,6 +710,16 @@ export function LayananView({
                             </div>
 
                             <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              {isNeedsRepair && (
+                                <button
+                                  type="button"
+                                  onClick={() => openRepairModal(t)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold shadow-xs transition-colors"
+                                >
+                                  <Wrench className="w-3.5 h-3.5" />
+                                  <span>Perbaikan</span>
+                                </button>
+                              )}
                               {(t.uploadedDocsCount ?? 0) > 0 && (
                                 <button
                                   type="button"
@@ -604,7 +752,7 @@ export function LayananView({
                                 className={`px-2.5 py-1 rounded-full text-[11px] font-bold w-fit ${
                                   t.status === 'TTE Sah (Selesai)' || t.status === 'Selesai'
                                     ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                                    : t.status === 'Ditolak PTSP'
+                                    : t.status === 'Ditolak PTSP' || t.status === 'Ditolak Seksi'
                                     ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
                                     : t.status === 'Siap TTE'
                                     ? 'bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300'
@@ -751,6 +899,158 @@ export function LayananView({
                 ))
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Perbaikan & Kirim Ulang Permohonan PTSP */}
+      {repairTicket && repairServiceMeta && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Perbaikan Permohonan ${repairTicket.ticketNo}`}
+        >
+          <div className="w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden my-6">
+            <div className="px-5 py-4 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800 flex items-start justify-between gap-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono-tabular text-xs font-extrabold text-amber-900 dark:text-amber-300">
+                    {repairTicket.ticketNo}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 text-[10px] font-bold">
+                    {repairTicket.status}
+                  </span>
+                </div>
+                <h4 className="text-base font-extrabold text-slate-900 dark:text-white mt-0.5">
+                  Perbaikan &amp; Kirim Ulang Permohonan — {repairTicket.serviceTitle}
+                </h4>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRepairTicket(null)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-amber-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitRepair} className="p-5 sm:p-6 space-y-4 max-h-[78vh] overflow-y-auto text-xs">
+              {repairTicket.adminNote && (
+                <div className="rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 px-4 py-3 text-rose-900 dark:text-rose-200 space-y-1">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>Alasan Penolakan / Catatan Perbaikan dari Petugas</span>
+                  </p>
+                  <p className="text-xs leading-relaxed font-medium">{repairTicket.adminNote}</p>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="block font-bold text-slate-700 dark:text-slate-200">
+                    Nomor HP / WhatsApp Aktif
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={repairPhone}
+                    onChange={(e) => setRepairPhone(e.target.value)}
+                    placeholder="08xxxxxxxxxx"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono-tabular"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="block font-bold text-slate-700 dark:text-slate-200">
+                    Instansi / Lembaga / KUA / Madrasah
+                  </label>
+                  <input
+                    type="text"
+                    value={repairInstitution}
+                    onChange={(e) => setRepairInstitution(e.target.value)}
+                    placeholder="Nama instansi atau alamat asal..."
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block font-bold text-slate-700 dark:text-slate-200">
+                  Keterangan Tambahan Perbaikan Pemohon
+                </label>
+                <textarea
+                  rows={2}
+                  value={repairNotes}
+                  onChange={(e) => setRepairNotes(e.target.value)}
+                  placeholder="Jelaskan perbaikan berkas atau data yang Anda perbarui..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
+
+              {repairLoadingAtts ? (
+                <div className="py-6 text-center text-slate-500 flex items-center justify-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Memuat berkas unggahan sebelumnya...</span>
+                </div>
+              ) : (
+                <RequirementUploadSection
+                  requirements={repairServiceMeta.requirements}
+                  requirementConfigs={repairServiceMeta.requirementConfigs}
+                  attachmentsByIndex={repairAttachments}
+                  onChangeAttachment={(idx, att) => {
+                    setRepairAttachments((prev) => {
+                      const next = { ...prev };
+                      if (!att) {
+                        delete next[idx];
+                      } else {
+                        next[idx] = att;
+                      }
+                      return next;
+                    });
+                  }}
+                  isSignedIn={Boolean(user)}
+                  title="Perbarui / Unggah Ulang Berkas Persyaratan"
+                />
+              )}
+
+              {repairError && (
+                <div className="rounded-xl border border-red-200 bg-red-50 dark:bg-red-950/50 dark:border-red-900 px-4 py-2.5 text-red-700 dark:text-red-300 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span className="min-w-0 break-words">{repairError}</span>
+                </div>
+              )}
+
+              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-500">
+                  Setelah dikirim ulang, tiket langsung diteruskan ke{' '}
+                  <strong>
+                    {repairTicket.dispatchedToSeksi
+                      ? repairTicket.dispatchedUnitTitle || 'Admin Seksi'
+                      : 'Loket Verifikasi PTSP'}
+                  </strong>
+                  .
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRepairTicket(null)}
+                    className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={repairSubmitting || repairLoadingAtts}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white font-bold shadow-xs"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>
+                      {repairSubmitting ? 'Mengirim Perbaikan...' : 'Kirim Ulang Perbaikan'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -1626,6 +1926,7 @@ export function PengaduanView({
     isNipSession,
     isRegisteredGoogleVisitor,
     myUserProfile,
+    serviceUnits,
     signInWithGoogle,
     openLoginModal,
     authError,
@@ -1668,7 +1969,7 @@ export function PengaduanView({
   const [copiedSms, setCopiedSms] = useState(false);
 
   // Survei Kepuasan Masyarakat (SKM) state
-  const [skmUnit, setSkmUnit] = useState(SERVICE_UNITS[0]?.title || 'Sekretariat Jenderal');
+  const [skmUnit, setSkmUnit] = useState(serviceUnits[0]?.title || 'Sekretariat Jenderal');
   const [skmAge, setSkmAge] = useState('26–40 Tahun');
   const [skmEdu, setSkmEdu] = useState('S1 / D-IV');
   const [skmScores, setSkmScores] = useState<Record<string, number>>(() => {
@@ -2871,7 +3172,7 @@ export function PengaduanView({
                         onChange={(e) => setSkmUnit(e.target.value)}
                         className="w-full px-3 py-2 text-xs border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-950 text-slate-900 dark:text-white focus:outline-none focus:border-emerald-700"
                       >
-                        {SERVICE_UNITS.map((u) => (
+                        {serviceUnits.map((u) => (
                           <option key={u.id} value={u.title}>
                             {u.title}
                           </option>
@@ -3125,7 +3426,7 @@ export function KontakView() {
               </div>
               <div className="flex items-start gap-3">
                 <Mail className="w-4 h-4 text-emerald-700 mt-1 shrink-0" />
-                <span className="min-w-0 break-all sm:break-normal">{OFFICE_INFO.email} · {OFFICE_INFO.ptspEmail}</span>
+                <span className="min-w-0 break-all sm:break-normal">{OFFICE_INFO.email}</span>
               </div>
               <div className="flex items-start gap-3">
                 <Phone className="w-4 h-4 text-emerald-700 mt-1 shrink-0" />

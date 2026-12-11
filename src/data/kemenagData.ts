@@ -32,7 +32,7 @@ export const OFFICE_INFO = {
   address: 'Jl. KH. Ahmad Dahlan, Kel. Beriwit, Kec. Murung, Puruk Cahu, Kab. Murung Raya, Kalimantan Tengah 73911',
   shortAddress: 'Jl. KH. Ahmad Dahlan, Puruk Cahu 73911',
   email: 'murungraya@kemenag.go.id',
-  ptspEmail: 'kemenagmuraptsp@gmail.com',
+  ptspEmail: 'murungraya@kemenag.go.id',
   phone: '(0528) 31420',
   whatsapp: '0811-5209-411',
   hoursWeekday: 'Senin – Kamis: 07:30 – 16:00 WIB',

@@ -9,8 +9,8 @@ import {
   PTSPTicket,
   ComplaintSubmission,
 } from '@/src/types';
-import { NEWS_ARTICLES, SERVICE_UNITS } from '@/src/data/kemenagData';
-import { INFORMASI_UNITS, InformasiUnitId } from '@/src/data/informasiData';
+import { NEWS_ARTICLES } from '@/src/data/kemenagData';
+import { InformasiUnitId } from '@/src/data/informasiData';
 import { Navbar } from '@/src/components/Navbar';
 import { Footer } from '@/src/components/Footer';
 import { BerandaView } from '@/src/components/BerandaView';
@@ -46,6 +46,7 @@ import {
   PanduanPtspView,
   InovasiMuraView,
 } from '@/src/components/PtspGuideAndInfoViews';
+import { TteVerificationView } from '@/src/components/TteVerificationView';
 
 const STORAGE_TICKETS_KEY = 'kemenag_mura_ptsp_tickets_v1';
 const STORAGE_COMPLAINTS_KEY = 'kemenag_mura_complaints_v1';
@@ -67,6 +68,7 @@ const VIEW_TITLES: Record<PageView, string> = {
   'diagram-alur-ptsp': 'Diagram Alur Data PTSP | Kemenag Kabupaten Murung Raya',
   'panduan-ptsp': 'Panduan Layanan PTSP | Kemenag Kabupaten Murung Raya',
   'inovasi-mura': 'Inovasi Kemenag Murung Raya | Kemenag Kabupaten Murung Raya',
+  'verifikasi-tte': 'Verifikasi Keaslian TTE | Kemenag Kabupaten Murung Raya',
 };
 
 type PendingServiceAction =
@@ -124,6 +126,8 @@ function AppContent() {
     isAdminBerita,
     isPimpinan,
     isMasyarakatLogin,
+    serviceUnits,
+    infoUnits,
     portalConfig,
     loginModalOpen,
     openLoginModal,
@@ -137,22 +141,46 @@ function AppContent() {
     null
   );
   const lastRedirectCountRef = useRef(serviceCatalogRedirectCount);
-  const [activeView, setActiveView] = useState<PageView>('beranda');
+  const [verifyTteCode, setVerifyTteCode] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    return new URLSearchParams(window.location.search).get('verify_tte')?.trim() || '';
+  });
+  const [activeView, setActiveView] = useState<PageView>(() => {
+    if (typeof window !== 'undefined') {
+      const code = new URLSearchParams(window.location.search).get('verify_tte')?.trim();
+      if (code) return 'verifikasi-tte';
+    }
+    return 'beranda';
+  });
   const [ptspStage, setPtspStage] = useState<PtspPortalStage>('depan');
+
+  useEffect(() => {
+    const onOpenTteVerify = (ev: Event) => {
+      const customEv = ev as CustomEvent<string>;
+      const code = typeof customEv.detail === 'string' ? customEv.detail.trim() : '';
+      if (code) setVerifyTteCode(code);
+      setActiveView('verifikasi-tte');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    window.addEventListener('kemenag:open-tte-verify', onOpenTteVerify);
+    return () => window.removeEventListener('kemenag:open-tte-verify', onOpenTteVerify);
+  }, []);
   const [lang, setLang] = useState<'id' | 'en'>('id');
   const [isDark, setIsDark] = useState<boolean>(false);
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
   const [serviceSidebarOpen, setServiceSidebarOpen] = useState<boolean>(false);
 
-  const [activeServiceUnitId, setActiveServiceUnitId] = useState<string>(SERVICE_UNITS[0].id);
+  const [activeServiceUnitId, setActiveServiceUnitId] = useState<string>(
+    serviceUnits[0]?.id || 'sekretariat'
+  );
   const [activeSubServiceId, setActiveSubServiceId] = useState<string>(
-    SERVICE_UNITS[0].subServices[0].id
+    serviceUnits[0]?.subServices[0]?.id || ''
   );
   const [activeInfoUnitId, setActiveInfoUnitId] = useState<InformasiUnitId>(
-    INFORMASI_UNITS[0].id
+    infoUnits[0]?.id || 'sekretariat'
   );
   const [activeInfoSectionId, setActiveInfoSectionId] = useState<string>(
-    INFORMASI_UNITS[0].sections[0].id
+    infoUnits[0]?.sections[0]?.id || ''
   );
 
   const [selectedService, setSelectedService] = useState<ServiceUnit | null>(null);
@@ -236,7 +264,7 @@ function AppContent() {
 
   const handleOpenServiceFromBeranda = (unit: ServiceUnit) => {
     setActiveServiceUnitId(unit.id);
-    setActiveSubServiceId(unit.subServices[0].id);
+    setActiveSubServiceId(unit.subServices[0]?.id || '');
     setServiceSidebarOpen(false);
     setActiveView('layanan');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -273,7 +301,7 @@ function AppContent() {
   };
 
   const handleSelectServiceUnitById = (unitId: string) => {
-    const targetUnit = SERVICE_UNITS.find((u) => u.id === unitId);
+    const targetUnit = serviceUnits.find((u) => u.id === unitId);
     if (targetUnit) {
       setActiveServiceUnitId(targetUnit.id);
       setActiveSubServiceId(targetUnit.subServices[0]?.id || '');
@@ -284,12 +312,12 @@ function AppContent() {
   };
 
   const handleSelectInformasiUnit = (unitId: InformasiUnitId, sectionId?: string) => {
-    const targetUnit = INFORMASI_UNITS.find((u) => u.id === unitId) || INFORMASI_UNITS[0];
+    const targetUnit = infoUnits.find((u) => u.id === unitId) || infoUnits[0];
     setActiveInfoUnitId(targetUnit.id);
     const targetSection =
       (sectionId && targetUnit.sections.find((s) => s.id === sectionId)) ||
       targetUnit.sections[0];
-    setActiveInfoSectionId(targetSection.id);
+    setActiveInfoSectionId(targetSection?.id || '');
     setServiceSidebarOpen(false);
     setActiveView('informasi');
     if (sectionId) {
@@ -362,12 +390,12 @@ function AppContent() {
   useEffect(() => {
     if (isMasyarakatLogin) {
       if (activeServiceUnitId === 'kepegawaian') {
-        setActiveServiceUnitId(SERVICE_UNITS[0].id);
-        setActiveSubServiceId(SERVICE_UNITS[0].subServices[0].id);
+        setActiveServiceUnitId(serviceUnits[0]?.id || 'sekretariat');
+        setActiveSubServiceId(serviceUnits[0]?.subServices[0]?.id || '');
       }
       setSelectedService((prev) => (prev?.id === 'kepegawaian' ? null : prev));
     }
-  }, [isMasyarakatLogin, activeServiceUnitId]);
+  }, [isMasyarakatLogin, activeServiceUnitId, serviceUnits]);
 
   useEffect(() => {
     if (!loginModalOpen && !isAuthenticatedForService && !authLoading && pendingServiceAction) {
@@ -396,7 +424,7 @@ function AppContent() {
       if (action.type === 'select-unit') {
         const targetUnit =
           isMasyarakatLogin && action.unit.id === 'kepegawaian'
-            ? SERVICE_UNITS[0]
+            ? serviceUnits[0]
             : action.unit;
         setActiveServiceUnitId(targetUnit.id);
         setActiveSubServiceId(targetUnit.subServices[0]?.id || '');
@@ -408,10 +436,10 @@ function AppContent() {
       if (action.type === 'select-unit-id') {
         const resolvedId =
           isMasyarakatLogin && action.unitId === 'kepegawaian'
-            ? SERVICE_UNITS[0].id
+            ? serviceUnits[0]?.id || 'sekretariat'
             : action.unitId;
         const targetUnit =
-          SERVICE_UNITS.find((u) => u.id === resolvedId) || SERVICE_UNITS[0];
+          serviceUnits.find((u) => u.id === resolvedId) || serviceUnits[0];
         setActiveServiceUnitId(targetUnit.id);
         setActiveSubServiceId(targetUnit.subServices[0]?.id || '');
         setServiceSidebarOpen(false);
@@ -422,12 +450,12 @@ function AppContent() {
       if (action.type === 'select-sub') {
         const targetUnit =
           isMasyarakatLogin && action.unit.id === 'kepegawaian'
-            ? SERVICE_UNITS[0]
+            ? serviceUnits[0]
             : action.unit;
         const targetSub =
           targetUnit.id === action.unit.id ? action.sub : targetUnit.subServices[0];
         setActiveServiceUnitId(targetUnit.id);
-        setActiveSubServiceId(targetSub.id);
+        setActiveSubServiceId(targetSub?.id || '');
         setServiceSidebarOpen(false);
         setActiveView('layanan');
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -451,6 +479,7 @@ function AppContent() {
     serviceCatalogRedirectCount,
     isMasyarakatLogin,
     activeView,
+    serviceUnits,
   ]);
 
   const handleTicketCreated = (ticket: PTSPTicket) => {
@@ -709,6 +738,12 @@ function AppContent() {
             onBackToKatalog={handleBackToKatalogLayanan}
           />
         )}
+        {activeView === 'verifikasi-tte' && (
+          <TteVerificationView
+            initialCode={verifyTteCode}
+            onBackHome={() => handleNavigate('beranda')}
+          />
+        )}
       </main>
 
       <Footer onNavigate={handleNavigate} />
@@ -731,7 +766,7 @@ function AppContent() {
       />
       <LiveGlobalSearchModal
         open={searchOpen}
-        services={SERVICE_UNITS}
+        services={serviceUnits}
         onClose={() => setSearchOpen(false)}
         onSelectService={handleOpenServiceFromBeranda}
         onSelectArticle={setSelectedArticle}

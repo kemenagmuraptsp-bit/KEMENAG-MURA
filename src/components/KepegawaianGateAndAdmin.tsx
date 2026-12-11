@@ -13,6 +13,7 @@ import {
   Eye,
   FileCheck2,
   FileSpreadsheet,
+  FolderCog,
   KeyRound,
   Lock,
   LogIn,
@@ -36,6 +37,8 @@ import {
   Users,
   X,
   XCircle,
+  Wifi,
+  ServerCog,
 } from 'lucide-react';
 import { useAuthRole } from '@/src/context/AuthRoleContext';
 import {
@@ -43,6 +46,7 @@ import {
   PTSP_UNIT_OPTIONS,
   SERVICE_UNITS,
 } from '@/src/data/kemenagData';
+import type { ServiceUnit } from '@/src/types';
 import { TicketAttachmentPreviewModal } from '@/src/components/RequirementUploadSection';
 import { OfficialTteDocumentModal } from '@/src/components/OfficialTteDocumentModal';
 import { isSafeAttachmentDataUrl, sanitizeDownloadFileName } from '@/src/utils/security';
@@ -50,11 +54,14 @@ import { InformasiManagerPanel } from '@/src/components/InformasiManagerPanel';
 import { NewsManagerPanel } from '@/src/components/NewsManagerPanel';
 import { GuestbookConsolePanel } from '@/src/components/GuestbookConsolePanel';
 import { DatabaseBackupPanel } from '@/src/components/DatabaseBackupPanel';
+import { ServiceCatalogManagerPanel } from '@/src/components/ServiceCatalogManagerPanel';
 import {
+  buildOfficialTteDocument,
   formatAttachmentBytes,
   generateSuggestedTteDocNumber,
 } from '@/src/utils/serviceDocumentTemplates';
 import {
+  DEFAULT_BSRE_TTE_CONFIG,
   approveEmployeeVerification,
   deleteVerifiedEmployeeAccount,
   fetchTicketAttachments,
@@ -62,21 +69,28 @@ import {
   pimpinanEndorseTteTicket,
   provisionEmployeeAccountByAdmin,
   ptspVerifyAndDispatchTicket,
+  registerTteVerificationRecord,
   rejectEmployeeVerification,
   sanitizeNipDigits,
+  saveBsreTteConfig,
   seksiInspectAndSendTteTicket,
   submitEmployeeVerificationRequest,
   subscribeAllEmployeeRequests,
   subscribeAllGoogleUsers,
   subscribeAllVerifiedEmployees,
+  subscribeBsreTteConfig,
   subscribePtspTickets,
   subscribePublicComplaints,
   subscribeSkmResponses,
   subscribeSpanLaporSubmissions,
+  testBsreGatewayConnection,
   toggleVerifiedEmployeeStatus,
   updateCloudTicketStatus,
   updateVerifiedEmployeeCategory,
   updateVerifiedEmployeeDetails,
+  type BsreEnvironment,
+  type BsreSigningMode,
+  type BsreTteConfigRecord,
   type CloudPtspTicketAttachment,
   type CloudPtspTicketRecord,
   type CloudPublicComplaintRecord,
@@ -129,8 +143,12 @@ const SEKSI_SHORT_BADGE: Record<string, string> = {
   kepegawaian: 'KEPEGAWAIAN',
 };
 
-function resolveTicketRequirements(ticket: CloudPtspTicketRecord): string[] {
-  const unit = SERVICE_UNITS.find((u) => u.id === ticket.unitId);
+function resolveTicketRequirements(
+  ticket: CloudPtspTicketRecord,
+  customUnits: ServiceUnit[] = SERVICE_UNITS
+): string[] {
+  const pool = customUnits.length > 0 ? customUnits : SERVICE_UNITS;
+  const unit = pool.find((u) => u.id === ticket.unitId);
   const sub =
     unit?.subServices.find((s) => s.id === ticket.subServiceId) ||
     unit?.subServices.find((s) => s.title.toLowerCase() === ticket.serviceTitle.toLowerCase());
@@ -174,6 +192,7 @@ function getTicketStatusBadgeClass(status: PtspTicketStatus): string {
     case 'Diterima PTSP':
       return 'bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800';
     case 'Ditolak PTSP':
+    case 'Ditolak Seksi':
       return 'bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800';
     case 'Perlu Revisi':
     case 'Menunggu Berkas':
@@ -511,9 +530,10 @@ export function OperatorTicketConsole() {
     assignedUnitId,
     assignedUnitTitle,
     myVerifiedEmployee,
+    serviceUnits,
   } = useAuthRole();
   const [consoleMode, setConsoleMode] = useState<
-    'monitoring' | 'tickets' | 'guestbook' | 'informasi'
+    'monitoring' | 'tickets' | 'bsre' | 'guestbook' | 'informasi'
   >(isPimpinan ? 'monitoring' : 'tickets');
   const [tickets, setTickets] = useState<CloudPtspTicketRecord[]>([]);
   const [monitoringComplaints, setMonitoringComplaints] = useState<CloudPublicComplaintRecord[]>([]);
@@ -542,6 +562,14 @@ export function OperatorTicketConsole() {
   const [previewAttachment, setPreviewAttachment] = useState<CloudPtspTicketAttachment | null>(null);
   const [tteDocNumberInput, setTteDocNumberInput] = useState('');
 
+  const [bsreConfig, setBsreConfig] = useState<BsreTteConfigRecord>(DEFAULT_BSRE_TTE_CONFIG);
+  const [bsreDraft, setBsreDraft] = useState<BsreTteConfigRecord>(DEFAULT_BSRE_TTE_CONFIG);
+  const [bsreSaving, setBsreSaving] = useState(false);
+  const [bsreTesting, setBsreTesting] = useState(false);
+  const [bsreFeedback, setBsreFeedback] = useState('');
+  const [bsreError, setBsreError] = useState('');
+  const [bsreSessionPassphrase, setBsreSessionPassphrase] = useState('');
+
   useEffect(() => {
     if (isPimpinan) {
       setConsoleMode('monitoring');
@@ -549,6 +577,20 @@ export function OperatorTicketConsole() {
       setConsoleMode('tickets');
     }
   }, [isPimpinan, isOperatorPtsp, isOperatorSeksi, isAdminBerita]);
+
+  useEffect(() => {
+    if (!user || isAdmin || !isPimpinan) return;
+    const unsub = subscribeBsreTteConfig(
+      (cfg) => {
+        setBsreConfig(cfg);
+        setBsreDraft(cfg);
+      },
+      () => {
+        // fallback ke default jika dokumen belum dibuat
+      }
+    );
+    return () => unsub();
+  }, [user, isAdmin, isPimpinan]);
 
   useEffect(() => {
     if (!user || isAdmin || isAdminBerita || (!isOperatorPtsp && !isOperatorSeksi && !isPimpinan)) {
@@ -634,6 +676,7 @@ export function OperatorTicketConsole() {
       } else if (statusFilter === 'revisi_tolak') {
         if (
           t.status !== 'Ditolak PTSP' &&
+          t.status !== 'Ditolak Seksi' &&
           t.status !== 'Perlu Revisi' &&
           t.status !== 'Menunggu Berkas'
         ) {
@@ -669,7 +712,7 @@ export function OperatorTicketConsole() {
   }
 
   const openInspectModal = (ticket: CloudPtspTicketRecord) => {
-    const reqs = resolveTicketRequirements(ticket);
+    const reqs = resolveTicketRequirements(ticket, serviceUnits);
     setActiveTicket(ticket);
     setCheckedFlags(parseCheckedPattern(ticket.checkedDocsPattern, reqs.length));
     setModalNote(ticket.adminNote || '');
@@ -759,7 +802,9 @@ export function OperatorTicketConsole() {
     }
   };
 
-  const handleSeksiAction = async (nextStatus: 'Telaah Seksi' | 'Perlu Revisi' | 'Siap TTE') => {
+  const handleSeksiAction = async (
+    nextStatus: 'Telaah Seksi' | 'Ditolak Seksi' | 'Perlu Revisi' | 'Siap TTE'
+  ) => {
     if (!activeTicket) return;
     setErrorMsg('');
     setFeedback('');
@@ -768,8 +813,12 @@ export function OperatorTicketConsole() {
     const verifiedDocsCount = checkedFlags.filter(Boolean).length;
     const checkedDocsPattern = encodeCheckedPattern(checkedFlags);
 
-    if (nextStatus === 'Perlu Revisi' && modalNote.trim().length < 5) {
-      setErrorMsg('Tuliskan dokumen/berkas yang perlu direvisi pada kolom catatan.');
+    if ((nextStatus === 'Perlu Revisi' || nextStatus === 'Ditolak Seksi') && modalNote.trim().length < 5) {
+      setErrorMsg(
+        nextStatus === 'Ditolak Seksi'
+          ? 'Tuliskan alasan penolakan berkas pada kolom catatan agar pemohon dapat langsung melakukan perbaikan.'
+          : 'Tuliskan dokumen/berkas yang perlu direvisi pada kolom catatan.'
+      );
       return;
     }
     if (nextStatus === 'Siap TTE' && verifiedDocsCount < totalDocsCount) {
@@ -807,6 +856,8 @@ export function OperatorTicketConsole() {
       setFeedback(
         nextStatus === 'Siap TTE'
           ? `Berkas tiket ${activeTicket.ticketNo} lengkap (${verifiedDocsCount}/${totalDocsCount}) dan telah dikirim ke Pimpinan untuk proses TTE.`
+          : nextStatus === 'Ditolak Seksi'
+          ? `Tiket ${activeTicket.ticketNo} ditolak Seksi. Tombol Perbaikan otomatis muncul pada riwayat tiket akun pemohon.`
           : `Hasil pemeriksaan tiket ${activeTicket.ticketNo} (${nextStatus}) berhasil disimpan.`
       );
       setActiveTicket(null);
@@ -817,8 +868,12 @@ export function OperatorTicketConsole() {
     }
   };
 
-  const handlePimpinanAction = async (nextStatus: 'TTE Sah (Selesai)' | 'Perlu Revisi') => {
-    if (!activeTicket) return;
+  const handlePimpinanAction = async (
+    nextStatus: 'TTE Sah (Selesai)' | 'Perlu Revisi',
+    options?: { targetTicket?: CloudPtspTicketRecord; keepPreviewOpen?: boolean }
+  ) => {
+    const ticketToProcess = options?.targetTicket || activeTicket;
+    if (!ticketToProcess) return;
     setErrorMsg('');
     setFeedback('');
 
@@ -831,38 +886,158 @@ export function OperatorTicketConsole() {
     try {
       const resolvedNote =
         modalNote.trim() ||
-        `Disahkan melalui Tanda Tangan Elektronik (TTE) oleh ${operatorDisplayName}.`;
+        `Disahkan melalui Tanda Tangan Elektronik (${
+          bsreConfig.enabled
+            ? `TTE BSrE · ${bsreConfig.environment.toUpperCase()} · CN=${
+                bsreConfig.certificateCommonName || 'MASLAN'
+              } · SN ${bsreConfig.certificateSerial || '6cf60b11f8efcd7467e96e21305a26cd62362fb4'}`
+            : 'TTE Pimpinan'
+        }) oleh ${operatorDisplayName}.`;
       const resolvedDocNumber =
-        tteDocNumberInput.trim() || generateSuggestedTteDocNumber(activeTicket);
-      const resolvedSignerTitle = myVerifiedEmployee?.jabatan
-        ? `${myVerifiedEmployee.jabatan}\n${myVerifiedEmployee.unitKerja}`
-        : 'Kepala Kantor Kementerian Agama\nKabupaten Murung Raya';
+        (options?.targetTicket ? ticketToProcess.tteDocNumber : tteDocNumberInput.trim()) ||
+        ticketToProcess.tteDocNumber ||
+        generateSuggestedTteDocNumber(ticketToProcess);
+      const resolvedSignerName =
+        bsreConfig.enabled && bsreConfig.signerName.trim()
+          ? bsreConfig.signerName.trim()
+          : operatorDisplayName;
+      const resolvedSignerTitle =
+        bsreConfig.enabled && bsreConfig.signerTitle.trim()
+          ? bsreConfig.signerTitle.trim()
+          : myVerifiedEmployee?.jabatan
+          ? `${myVerifiedEmployee.jabatan}\n${myVerifiedEmployee.unitKerja}`
+          : 'Kepala Kantor Kementerian Agama\nKabupaten Murung Raya';
+      const resolvedSignerNip =
+        bsreConfig.enabled && bsreConfig.signerNip.trim()
+          ? bsreConfig.signerNip.trim()
+          : myVerifiedEmployee?.nip || '197005121998031004';
+      const signedAtLabel = getTodayIndonesianDate();
 
       await pimpinanEndorseTteTicket({
-        ticketId: activeTicket.id,
+        ticketId: ticketToProcess.id,
         status: nextStatus,
         adminNote: resolvedNote,
         tteLeaderNote: resolvedNote,
         ...(nextStatus === 'TTE Sah (Selesai)'
           ? {
               tteDocNumber: resolvedDocNumber,
-              tteSignerName: operatorDisplayName,
+              tteSignerName: resolvedSignerName,
               tteSignerTitle: resolvedSignerTitle,
-              tteSignerNip: myVerifiedEmployee?.nip || '197005121998031004',
-              tteSignedAtLabel: getTodayIndonesianDate(),
+              tteSignerNip: resolvedSignerNip,
+              tteSignedAtLabel: signedAtLabel,
             }
           : {}),
       });
+
+      if (nextStatus === 'TTE Sah (Selesai)') {
+        const endorsedTicket: CloudPtspTicketRecord = {
+          ...ticketToProcess,
+          status: 'TTE Sah (Selesai)',
+          adminNote: resolvedNote,
+          tteLeaderNote: resolvedNote,
+          tteDocNumber: resolvedDocNumber,
+          tteSignerName: resolvedSignerName,
+          tteSignerTitle: resolvedSignerTitle,
+          tteSignerNip: resolvedSignerNip,
+          tteSignedAtLabel: signedAtLabel,
+        };
+        const docModel = buildOfficialTteDocument(endorsedTicket, serviceUnits);
+        if (user) {
+          await registerTteVerificationRecord({
+            actorUser: user,
+            record: {
+              verificationCode: docModel.verificationCode,
+              ticketId: endorsedTicket.id,
+              ticketNo: endorsedTicket.ticketNo,
+              docNumber: docModel.docNumber,
+              docHeading: docModel.docHeading,
+              serviceTitle: endorsedTicket.serviceTitle,
+              unitSectionName: docModel.unitSectionName,
+              applicantName: endorsedTicket.applicantName,
+              signerName: docModel.signerName,
+              signerTitle: docModel.signerTitle,
+              signerNip: docModel.signerNip,
+              signedAtLabel: docModel.signedAtLabel,
+              certificateCommonName:
+                bsreConfig.certificateCommonName || DEFAULT_BSRE_TTE_CONFIG.certificateCommonName,
+              certificateOrganization:
+                bsreConfig.certificateOrganization ||
+                DEFAULT_BSRE_TTE_CONFIG.certificateOrganization,
+              certificateCountry:
+                bsreConfig.certificateCountry || DEFAULT_BSRE_TTE_CONFIG.certificateCountry,
+              certificateSerial:
+                bsreConfig.certificateSerial || DEFAULT_BSRE_TTE_CONFIG.certificateSerial,
+              certificateDescription:
+                bsreConfig.certificateDescription ||
+                DEFAULT_BSRE_TTE_CONFIG.certificateDescription,
+            },
+          });
+        }
+        if (options?.keepPreviewOpen) {
+          setPreviewTicket({ ticket: endorsedTicket, mode: 'tte' });
+        }
+      }
+
       setFeedback(
         nextStatus === 'TTE Sah (Selesai)'
-          ? `Tiket ${activeTicket.ticketNo} berhasil disahkan TTE (${resolvedDocNumber}) oleh ${operatorDisplayName}.`
-          : `Tiket ${activeTicket.ticketNo} dikembalikan untuk revisi berkas.`
+          ? `Tiket ${ticketToProcess.ticketNo} berhasil disahkan TTE (${resolvedDocNumber}) dan terdaftar aktif pada QR Verifikasi BSrE.`
+          : `Tiket ${ticketToProcess.ticketNo} dikembalikan untuk revisi berkas.`
       );
       setActiveTicket(null);
     } catch (err) {
       setErrorMsg(formatTicketActionError(err));
     } finally {
       setBusyAction(null);
+    }
+  };
+
+  const handleTestBsreConnection = async () => {
+    setBsreError('');
+    setBsreFeedback('');
+    setBsreTesting(true);
+    try {
+      const result = await testBsreGatewayConnection(bsreDraft);
+      const updatedDraft: BsreTteConfigRecord = {
+        ...bsreDraft,
+        connectionStatus: result.status,
+        lastTestedAtLabel: result.testedAtLabel,
+        lastTestMessage: result.message,
+      };
+      setBsreDraft(updatedDraft);
+      if (user) {
+        await saveBsreTteConfig({
+          actorUser: user,
+          config: updatedDraft,
+        });
+      }
+      if (result.ok) {
+        setBsreFeedback(result.message);
+      } else {
+        setBsreError(result.message);
+      }
+    } catch (err) {
+      setBsreError(formatTicketActionError(err));
+    } finally {
+      setBsreTesting(false);
+    }
+  };
+
+  const handleSaveBsreSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    setBsreError('');
+    setBsreFeedback('');
+    setBsreSaving(true);
+    try {
+      await saveBsreTteConfig({
+        actorUser: user,
+        config: bsreDraft,
+      });
+      setBsreFeedback('Pengaturan koneksi TTE BSrE berhasil disimpan ke database sistem.');
+    } catch (err) {
+      setBsreError(formatTicketActionError(err));
+    } finally {
+      setBsreSaving(false);
     }
   };
 
@@ -950,6 +1125,35 @@ export function OperatorTicketConsole() {
             >
               <FileCheck2 className="w-3.5 h-3.5" />
               <span className="menu-expand-label">Validasi TTE ({readyPimpinanTteCount} Siap)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setConsoleMode('bsre')}
+              className={`menu-expand-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold ${
+                consoleMode === 'bsre'
+                  ? 'bg-emerald-700 text-white shadow-xs'
+                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-emerald-500'
+              }`}
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span className="menu-expand-label">Koneksi TTE BSrE</span>
+              <span
+                className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold ${
+                  bsreConfig.enabled && bsreConfig.connectionStatus === 'ready'
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : bsreConfig.connectionStatus === 'error'
+                    ? 'bg-rose-100 text-rose-800'
+                    : 'bg-amber-100 text-amber-800'
+                }`}
+              >
+                {bsreConfig.enabled
+                  ? bsreConfig.connectionStatus === 'ready'
+                    ? 'Aktif'
+                    : bsreConfig.connectionStatus === 'error'
+                    ? 'Perlu Cek'
+                    : 'Siaga'
+                  : 'Nonaktif'}
+              </span>
             </button>
             <button
               type="button"
@@ -1226,6 +1430,452 @@ export function OperatorTicketConsole() {
             );
           })()}
         </div>
+      ) : isPimpinan && consoleMode === 'bsre' ? (
+        <div className="p-5 sm:p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <ServerCog className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  Pengaturan Koneksi Tanda Tangan Elektronik (TTE) BSrE BSSN
+                </h4>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                    bsreDraft.connectionStatus === 'ready'
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                      : bsreDraft.connectionStatus === 'error'
+                      ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
+                      : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                  }`}
+                >
+                  {bsreDraft.connectionStatus === 'ready'
+                    ? 'Terkoneksi / Siap'
+                    : bsreDraft.connectionStatus === 'error'
+                    ? 'Perlu Pemeriksaan'
+                    : 'Belum Diuji'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Konfigurasi gateway TTE Kemenag / BSrE BSSN, sertifikat elektronik, dan profil pejabat
+                penandatangan pada konsol TTE Pimpinan.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={bsreTesting || bsreSaving}
+              onClick={() => void handleTestBsreConnection()}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-emerald-600 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300 text-xs font-bold shrink-0 disabled:opacity-60"
+            >
+              <Wifi className="w-3.5 h-3.5" />
+              <span>{bsreTesting ? 'Menguji Koneksi...' : 'Uji Koneksi Endpoint BSrE'}</span>
+            </button>
+          </div>
+
+          <div className="rounded-xl border border-sky-200 dark:border-sky-900 bg-sky-50/70 dark:bg-sky-950/30 px-4 py-3 text-xs text-sky-900 dark:text-sky-200 flex items-start gap-2.5">
+            <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-sky-700 dark:text-sky-400" />
+            <div className="space-y-0.5">
+              <p className="font-bold">Perlindungan Kredensial &amp; Passphrase BSrE</p>
+              <p className="text-[11px] leading-relaxed">
+                Demi keamanan standar BSSN, <strong>Passphrase TTE, kunci privat (.p12), dan API Secret</strong>{' '}
+                tidak pernah disimpan ke database maupun kode peramban. Pengaturan di bawah menyimpan endpoint gateway,
+                kode satker, nomor sertifikat, dan identitas pejabat penandatangan yang hanya dapat diakses oleh Pimpinan
+                &amp; Super Admin.
+              </p>
+            </div>
+          </div>
+
+          {bsreFeedback && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 dark:bg-emerald-950/50 dark:border-emerald-800 px-4 py-2.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300 flex items-start gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{bsreFeedback}</span>
+            </div>
+          )}
+
+          {bsreError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 dark:bg-rose-950/50 dark:border-rose-900 px-4 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{bsreError}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSaveBsreSettings} className="space-y-5 text-xs">
+            {/* Aktivasi & Lingkungan */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40">
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={bsreDraft.enabled}
+                  onChange={(e) =>
+                    setBsreDraft((prev) => ({ ...prev, enabled: e.target.checked }))
+                  }
+                  className="mt-0.5 w-4 h-4 rounded accent-emerald-700"
+                />
+                <span>
+                  <strong className="block text-slate-900 dark:text-white">
+                    Aktifkan Integrasi TTE BSrE
+                  </strong>
+                  <span className="text-[11px] text-slate-500">
+                    Gunakan metadata BSrE saat Pimpinan mengesahkan dokumen PTSP.
+                  </span>
+                </span>
+              </label>
+
+              <div className="space-y-1">
+                <label className="block font-bold text-slate-700 dark:text-slate-200">
+                  Mode Pengesahan TTE
+                </label>
+                <select
+                  value={bsreDraft.signingMode}
+                  onChange={(e) =>
+                    setBsreDraft((prev) => ({
+                      ...prev,
+                      signingMode: e.target.value as BsreSigningMode,
+                    }))
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold"
+                >
+                  <option value="portal_qr_bsre">Mode QR TTE Portal + Referensi BSrE</option>
+                  <option value="bsre_api_gateway">Mode Gateway API BSrE (HTTPS)</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block font-bold text-slate-700 dark:text-slate-200">
+                  Lingkungan Server BSrE
+                </label>
+                <select
+                  value={bsreDraft.environment}
+                  onChange={(e) =>
+                    setBsreDraft((prev) => ({
+                      ...prev,
+                      environment: e.target.value as BsreEnvironment,
+                    }))
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold"
+                >
+                  <option value="sandbox">Sandbox / Uji Coba BSrE</option>
+                  <option value="production">Production (Resmi BSSN / Kemenag)</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Endpoint & Identitas Satker */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="md:col-span-2 space-y-1">
+                <label className="block font-bold text-slate-700 dark:text-slate-200">
+                  URL Endpoint API Gateway BSrE (Wajib HTTPS)
+                </label>
+                <input
+                  type="url"
+                  value={bsreDraft.apiBaseUrl}
+                  onChange={(e) =>
+                    setBsreDraft((prev) => ({ ...prev, apiBaseUrl: e.target.value }))
+                  }
+                  placeholder="https://tte.kemenag.go.id"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono-tabular"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block font-bold text-slate-700 dark:text-slate-200">
+                  Kode Satker Kemenag
+                </label>
+                <input
+                  type="text"
+                  value={bsreDraft.unitCode}
+                  onChange={(e) =>
+                    setBsreDraft((prev) => ({ ...prev, unitCode: e.target.value }))
+                  }
+                  placeholder="417811"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono-tabular"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block font-bold text-slate-700 dark:text-slate-200">
+                  Client ID / ID Aplikasi Terdaftar
+                </label>
+                <input
+                  type="text"
+                  value={bsreDraft.clientId}
+                  onChange={(e) =>
+                    setBsreDraft((prev) => ({ ...prev, clientId: e.target.value }))
+                  }
+                  placeholder="ptsp-kemenag-mura"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono-tabular"
+                />
+              </div>
+
+              <div className="md:col-span-2 space-y-1">
+                <label className="block font-bold text-slate-700 dark:text-slate-200">
+                  Masa Berlaku Sertifikat s.d. (Opsional)
+                </label>
+                <input
+                  type="date"
+                  value={bsreDraft.certificateValidUntil}
+                  onChange={(e) =>
+                    setBsreDraft((prev) => ({
+                      ...prev,
+                      certificateValidUntil: e.target.value,
+                    }))
+                  }
+                  className="w-full sm:max-w-xs px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono-tabular"
+                />
+              </div>
+            </div>
+
+            {/* Metadata Sertifikat Elektronik X.509 BSrE */}
+            <div className="p-4 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h5 className="text-xs font-extrabold uppercase tracking-wider text-emerald-900 dark:text-emerald-300">
+                  Data Sertifikat Elektronik X.509 BSrE
+                </h5>
+                <span className="font-mono-tabular text-[10px] font-bold px-2.5 py-1 rounded-md bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300">
+                  CN={bsreDraft.certificateCommonName || '-'}, O={bsreDraft.certificateOrganization || '-'}, C={bsreDraft.certificateCountry || '-'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <label className="block font-bold text-slate-700 dark:text-slate-200">
+                    Common Name (CN)
+                  </label>
+                  <input
+                    type="text"
+                    value={bsreDraft.certificateCommonName}
+                    onChange={(e) =>
+                      setBsreDraft((prev) => ({
+                        ...prev,
+                        certificateCommonName: e.target.value,
+                      }))
+                    }
+                    placeholder="MASLAN"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block font-bold text-slate-700 dark:text-slate-200">
+                    Organization (O)
+                  </label>
+                  <input
+                    type="text"
+                    value={bsreDraft.certificateOrganization}
+                    onChange={(e) =>
+                      setBsreDraft((prev) => ({
+                        ...prev,
+                        certificateOrganization: e.target.value,
+                      }))
+                    }
+                    placeholder="Kementerian Agama"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block font-bold text-slate-700 dark:text-slate-200">
+                    Country (C)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={10}
+                    value={bsreDraft.certificateCountry}
+                    onChange={(e) =>
+                      setBsreDraft((prev) => ({
+                        ...prev,
+                        certificateCountry: e.target.value.toUpperCase(),
+                      }))
+                    }
+                    placeholder="ID"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono-tabular uppercase"
+                  />
+                </div>
+
+                <div className="md:col-span-2 space-y-1">
+                  <label className="block font-bold text-slate-700 dark:text-slate-200">
+                    Serial Number Sertifikat Elektronik
+                  </label>
+                  <input
+                    type="text"
+                    value={bsreDraft.certificateSerial}
+                    onChange={(e) =>
+                      setBsreDraft((prev) => ({
+                        ...prev,
+                        certificateSerial: e.target.value,
+                      }))
+                    }
+                    placeholder="6cf60b11f8efcd7467e96e21305a26cd62362fb4"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono-tabular"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block font-bold text-slate-700 dark:text-slate-200">
+                    Description
+                  </label>
+                  <input
+                    type="text"
+                    value={bsreDraft.certificateDescription}
+                    onChange={(e) =>
+                      setBsreDraft((prev) => ({
+                        ...prev,
+                        certificateDescription: e.target.value,
+                      }))
+                    }
+                    placeholder="5170259S5OZALQ4X_Tanda Tangan Elektronik"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono-tabular"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Profil Pejabat Penandatangan TTE */}
+            <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3 bg-white dark:bg-slate-950/60">
+              <h5 className="text-xs font-extrabold uppercase tracking-wider text-slate-800 dark:text-slate-200">
+                Identitas Pejabat Penandatangan TTE BSrE
+              </h5>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="block font-bold text-slate-700 dark:text-slate-200">
+                    Nama Pejabat Penandatangan (Beserta Gelar)
+                  </label>
+                  <input
+                    type="text"
+                    value={bsreDraft.signerName}
+                    onChange={(e) =>
+                      setBsreDraft((prev) => ({ ...prev, signerName: e.target.value }))
+                    }
+                    placeholder="H. Maslan, S.Ag., M.Pd."
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="block font-bold text-slate-700 dark:text-slate-200">
+                    Jabatan Resmi pada Blok TTE
+                  </label>
+                  <input
+                    type="text"
+                    value={bsreDraft.signerTitle}
+                    onChange={(e) =>
+                      setBsreDraft((prev) => ({ ...prev, signerTitle: e.target.value }))
+                    }
+                    placeholder="Kepala Kantor Kementerian Agama Kab. Murung Raya"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="block font-bold text-slate-700 dark:text-slate-200">
+                    NIP Penandatangan
+                  </label>
+                  <input
+                    type="text"
+                    value={bsreDraft.signerNip}
+                    onChange={(e) =>
+                      setBsreDraft((prev) => ({
+                        ...prev,
+                        signerNip: sanitizeNipDigits(e.target.value),
+                      }))
+                    }
+                    placeholder="197005121998031004"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono-tabular"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="block font-bold text-slate-700 dark:text-slate-200">
+                    NIK Terdaftar BSrE (Opsional, 16 Digit)
+                  </label>
+                  <input
+                    type="text"
+                    value={bsreDraft.signerNik}
+                    onChange={(e) =>
+                      setBsreDraft((prev) => ({
+                        ...prev,
+                        signerNik: e.target.value.replace(/\D/g, '').slice(0, 16),
+                      }))
+                    }
+                    placeholder="6212xxxxxxxxxxxx"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono-tabular"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Sesi Passphrase Lokal (Tidak Disimpan) & Log Hasil Uji */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 space-y-2">
+                <label className="block font-bold text-slate-800 dark:text-slate-200">
+                  Passphrase Sesi BSrE (Hanya Memori Sesi — Tidak Disimpan ke Database)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    value={bsreSessionPassphrase}
+                    onChange={(e) => setBsreSessionPassphrase(e.target.value)}
+                    placeholder="Opsional: masukkan passphrase saat sesi tanda tangan aktif..."
+                    className="flex-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                  />
+                  {bsreSessionPassphrase && (
+                    <button
+                      type="button"
+                      onClick={() => setBsreSessionPassphrase('')}
+                      className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-bold"
+                    >
+                      Bersihkan
+                    </button>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Status sesi lokal:{' '}
+                  <strong className="text-slate-700 dark:text-slate-200">
+                    {bsreSessionPassphrase.trim().length >= 4
+                      ? 'Passphrase sesi terisi sementara'
+                      : 'Kosong (diminta langsung di gateway BSrE saat penandatanganan)'}
+                  </strong>
+                </p>
+              </div>
+
+              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-slate-800 dark:text-slate-200">
+                    Hasil Diagnostik Koneksi Terakhir
+                  </span>
+                  {bsreDraft.lastTestedAtLabel && (
+                    <span className="font-mono-tabular text-[10px] text-slate-500">
+                      {bsreDraft.lastTestedAtLabel}
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                  {bsreDraft.lastTestMessage || 'Belum ada hasil pengujian koneksi BSrE.'}
+                </p>
+                {bsreDraft.updatedBy && (
+                  <p className="text-[10px] text-slate-500 pt-1">
+                    Terakhir diperbarui oleh: <span className="font-mono-tabular">{bsreDraft.updatedBy}</span>
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setBsreDraft(bsreConfig)}
+                className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold"
+              >
+                Reset Perubahan
+              </button>
+              <button
+                type="submit"
+                disabled={bsreSaving || bsreTesting}
+                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white font-bold shadow-xs"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>{bsreSaving ? 'Menyimpan...' : 'Simpan Pengaturan Koneksi BSrE'}</span>
+              </button>
+            </div>
+          </form>
+        </div>
       ) : (isPimpinan || isOperatorPtsp) && consoleMode === 'guestbook' ? (
         <div className="p-5 sm:p-6">
           <GuestbookConsolePanel readOnly />
@@ -1330,7 +1980,7 @@ export function OperatorTicketConsole() {
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
               {filteredTickets.map((t) => {
-                const reqs = resolveTicketRequirements(t);
+                const reqs = resolveTicketRequirements(t, serviceUnits);
                 const totalDocs = t.totalDocsCount ?? reqs.length;
                 const validDocs = t.verifiedDocsCount ?? 0;
                 const seksiCode =
@@ -1585,7 +2235,7 @@ export function OperatorTicketConsole() {
 
                 <div className="space-y-2">
                   {(() => {
-                    const reqs = resolveTicketRequirements(activeTicket);
+                    const reqs = resolveTicketRequirements(activeTicket, serviceUnits);
                     const matchedAtts = modalAttachments.filter(
                       (a) => a.requirementIndex >= 0 && a.requirementIndex < reqs.length
                     );
@@ -1816,6 +2466,19 @@ export function OperatorTicketConsole() {
                       <button
                         type="button"
                         disabled={busyAction !== null}
+                        onClick={() => void handleSeksiAction('Ditolak Seksi')}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white font-bold transition-colors"
+                      >
+                        <XCircle className="w-4 h-4" />
+                        <span>
+                          {busyAction === 'Ditolak Seksi'
+                            ? 'Menyimpan...'
+                            : 'Tolak / Kembalikan Perbaikan'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyAction !== null}
                         onClick={() => void handleSeksiAction('Perlu Revisi')}
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-bold transition-colors"
                       >
@@ -1857,10 +2520,30 @@ export function OperatorTicketConsole() {
               {/* AKSI PIMPINAN (PENGESAHAN TTE) */}
               {isPimpinan && (
                 <div className="space-y-3.5 pt-3 border-t border-slate-200 dark:border-slate-800">
-                  <div className="p-3.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/20 space-y-2">
-                    <label className="block text-[11px] font-extrabold uppercase tracking-wider text-emerald-900 dark:text-emerald-300">
-                      Nomor Surat / Dokumen Resmi TTE (Otomatis Sesuai Layanan)
-                    </label>
+                  <div className="p-3.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/20 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="block text-[11px] font-extrabold uppercase tracking-wider text-emerald-900 dark:text-emerald-300">
+                        Nomor Surat / Dokumen Resmi TTE (Otomatis Sesuai Layanan)
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTicket(null);
+                          setConsoleMode('bsre');
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 dark:text-emerald-300 hover:underline"
+                      >
+                        <KeyRound className="w-3 h-3" />
+                        <span>
+                          BSrE:{' '}
+                          {bsreConfig.enabled
+                            ? `${bsreConfig.environment.toUpperCase()} (${
+                                bsreConfig.connectionStatus === 'ready' ? 'Siap' : 'Perlu Cek'
+                              })`
+                            : 'Mode Portal · Atur Koneksi →'}
+                        </span>
+                      </button>
+                    </div>
                     <div className="flex flex-col sm:flex-row gap-2">
                       <input
                         type="text"
@@ -1879,7 +2562,18 @@ export function OperatorTicketConsole() {
                                 tteDocNumberInput.trim() ||
                                 activeTicket.tteDocNumber ||
                                 generateSuggestedTteDocNumber(activeTicket),
-                              tteSignerName: activeTicket.tteSignerName || operatorDisplayName,
+                              tteSignerName:
+                                activeTicket.tteSignerName ||
+                                (bsreConfig.enabled && bsreConfig.signerName.trim()) ||
+                                operatorDisplayName,
+                              tteSignerTitle:
+                                activeTicket.tteSignerTitle ||
+                                (bsreConfig.enabled && bsreConfig.signerTitle.trim()) ||
+                                undefined,
+                              tteSignerNip:
+                                activeTicket.tteSignerNip ||
+                                (bsreConfig.enabled && bsreConfig.signerNip.trim()) ||
+                                undefined,
                             },
                             mode: 'tte',
                           })
@@ -1938,6 +2632,18 @@ export function OperatorTicketConsole() {
       <OfficialTteDocumentModal
         ticket={previewTicket?.ticket ?? null}
         mode={previewTicket?.mode || 'resi'}
+        bsreCertInfo={bsreConfig}
+        canEndorseNow={Boolean(isPimpinan && previewTicket?.mode === 'tte')}
+        endorsingNow={busyAction === 'TTE Sah (Selesai)'}
+        onEndorseNow={
+          previewTicket?.ticket
+            ? () =>
+                handlePimpinanAction('TTE Sah (Selesai)', {
+                  targetTicket: previewTicket.ticket,
+                  keepPreviewOpen: true,
+                })
+            : undefined
+        }
         onClose={() => setPreviewTicket(null)}
       />
     </div>
@@ -2316,9 +3022,10 @@ export function KepegawaianAccessGate({
 }
 
 export function AdminVerificationPanel() {
-  const { user, isAdmin, newsArticles } = useAuthRole();
+  const { user, isAdmin, newsArticles, serviceUnits } = useAuthRole();
   const [activeTab, setActiveTab] = useState<
     | 'news'
+    | 'services'
     | 'informasi'
     | 'operators'
     | 'pimpinan'
@@ -2776,7 +3483,8 @@ export function AdminVerificationPanel() {
 
   const handleUpdateTicket = async (
     ticket: CloudPtspTicketRecord,
-    nextStatus: CloudPtspTicketRecord['status']
+    nextStatus: CloudPtspTicketRecord['status'],
+    keepPreviewOpen = false
   ) => {
     setBusyId(ticket.id);
     setStatusFeedback('');
@@ -2784,11 +3492,13 @@ export function AdminVerificationPanel() {
     try {
       const activeLead =
         pimpinanAccounts.find((p) => p.status === 'active') || pimpinanAccounts[0];
-      const signerName = activeLead?.fullName || 'H. Maslan, S.Ag., M.Pd.';
+      const signerName = activeLead?.fullName || DEFAULT_BSRE_TTE_CONFIG.signerName;
       const signerTitle = activeLead?.jabatan
         ? `${activeLead.jabatan}\n${activeLead.unitKerja}`
-        : 'Kepala Kantor Kementerian Agama\nKabupaten Murung Raya';
-      const signerNip = activeLead?.nip || '197005121998031004';
+        : DEFAULT_BSRE_TTE_CONFIG.signerTitle;
+      const signerNip = activeLead?.nip || DEFAULT_BSRE_TTE_CONFIG.signerNip;
+      const resolvedDocNumber = ticket.tteDocNumber || generateSuggestedTteDocNumber(ticket);
+      const signedAtLabel = ticket.tteSignedAtLabel || getTodayIndonesianDate();
 
       await updateCloudTicketStatus({
         ticketId: ticket.id,
@@ -2796,14 +3506,55 @@ export function AdminVerificationPanel() {
         adminNote: ticketNotes[ticket.id] ?? ticket.adminNote ?? '',
         ...(nextStatus === 'TTE Sah (Selesai)'
           ? {
-              tteDocNumber: ticket.tteDocNumber || generateSuggestedTteDocNumber(ticket),
+              tteDocNumber: resolvedDocNumber,
               tteSignerName: ticket.tteSignerName || signerName,
               tteSignerTitle: ticket.tteSignerTitle || signerTitle,
               tteSignerNip: ticket.tteSignerNip || signerNip,
-              tteSignedAtLabel: ticket.tteSignedAtLabel || getTodayIndonesianDate(),
+              tteSignedAtLabel: signedAtLabel,
             }
           : {}),
       });
+
+      if (nextStatus === 'TTE Sah (Selesai)') {
+        const endorsedTicket: CloudPtspTicketRecord = {
+          ...ticket,
+          status: 'TTE Sah (Selesai)',
+          tteDocNumber: resolvedDocNumber,
+          tteSignerName: ticket.tteSignerName || signerName,
+          tteSignerTitle: ticket.tteSignerTitle || signerTitle,
+          tteSignerNip: ticket.tteSignerNip || signerNip,
+          tteSignedAtLabel: signedAtLabel,
+        };
+        const docModel = buildOfficialTteDocument(endorsedTicket, serviceUnits);
+        if (user) {
+          await registerTteVerificationRecord({
+            actorUser: user,
+            record: {
+              verificationCode: docModel.verificationCode,
+              ticketId: endorsedTicket.id,
+              ticketNo: endorsedTicket.ticketNo,
+              docNumber: docModel.docNumber,
+              docHeading: docModel.docHeading,
+              serviceTitle: endorsedTicket.serviceTitle,
+              unitSectionName: docModel.unitSectionName,
+              applicantName: endorsedTicket.applicantName,
+              signerName: docModel.signerName,
+              signerTitle: docModel.signerTitle,
+              signerNip: docModel.signerNip,
+              signedAtLabel: docModel.signedAtLabel,
+              certificateCommonName: DEFAULT_BSRE_TTE_CONFIG.certificateCommonName,
+              certificateOrganization: DEFAULT_BSRE_TTE_CONFIG.certificateOrganization,
+              certificateCountry: DEFAULT_BSRE_TTE_CONFIG.certificateCountry,
+              certificateSerial: DEFAULT_BSRE_TTE_CONFIG.certificateSerial,
+              certificateDescription: DEFAULT_BSRE_TTE_CONFIG.certificateDescription,
+            },
+          });
+        }
+        if (keepPreviewOpen) {
+          setAdminDocPreview({ ticket: endorsedTicket, mode: 'tte' });
+        }
+      }
+
       setStatusFeedback(`Status tiket ${ticket.ticketNo} diperbarui menjadi "${nextStatus}".`);
     } catch (err) {
       setErrorFeedback(formatTicketActionError(err));
@@ -2836,6 +3587,18 @@ export function AdminVerificationPanel() {
           >
             <Newspaper className="w-3.5 h-3.5" />
             <span className="menu-expand-label">Data Berita ({newsArticles.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('services')}
+            className={`menu-expand-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 ${
+              activeTab === 'services'
+                ? 'bg-amber-600 text-white shadow-xs'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-amber-200 dark:border-amber-800 hover:border-amber-500'
+            }`}
+          >
+            <FolderCog className="w-3.5 h-3.5" />
+            <span className="menu-expand-label">Layanan &amp; Berkas Satker</span>
           </button>
           <button
             type="button"
@@ -2950,6 +3713,9 @@ export function AdminVerificationPanel() {
 
         {/* TAB 1: KELOLA DATA BERITA & KLASIFIKASI SATKER */}
         {activeTab === 'news' && <NewsManagerPanel compactHeader />}
+
+        {/* TAB 1B: KELOLA KATALOG LAYANAN, BERKAS, FORMAT & UKURAN PER SATKER */}
+        {activeTab === 'services' && <ServiceCatalogManagerPanel />}
 
         {/* TAB 2: KELOLA AKUN ADMIN PTSP, SATKER & BERITA */}
         {activeTab === 'operators' && (
@@ -4318,7 +5084,7 @@ export function AdminVerificationPanel() {
               </p>
             ) : (
               tickets.map((t) => {
-                const reqs = resolveTicketRequirements(t);
+                const reqs = resolveTicketRequirements(t, serviceUnits);
                 const totalDocs = t.totalDocsCount ?? reqs.length;
                 const validDocs = t.verifiedDocsCount ?? 0;
                 const isTteSah = t.status === 'TTE Sah (Selesai)' || t.status === 'Selesai';
@@ -4557,6 +5323,13 @@ export function AdminVerificationPanel() {
       <OfficialTteDocumentModal
         ticket={adminDocPreview?.ticket ?? null}
         mode={adminDocPreview?.mode || 'resi'}
+        canEndorseNow={Boolean(isAdmin && adminDocPreview?.mode === 'tte')}
+        endorsingNow={Boolean(adminDocPreview?.ticket && busyId === adminDocPreview.ticket.id)}
+        onEndorseNow={
+          adminDocPreview?.ticket
+            ? () => handleUpdateTicket(adminDocPreview.ticket, 'TTE Sah (Selesai)', true)
+            : undefined
+        }
         onClose={() => setAdminDocPreview(null)}
       />
     </div>

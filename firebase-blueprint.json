@@ -479,6 +479,7 @@
             "Ditolak PTSP",
             "Disposisi ke Seksi",
             "Telaah Seksi",
+            "Ditolak Seksi",
             "Perlu Revisi",
             "Siap TTE",
             "TTE Sah (Selesai)",
@@ -642,7 +643,7 @@
         "dataUrl": {
           "type": "string",
           "minLength": 20,
-          "maxLength": 800000
+          "maxLength": 960000
         },
         "createdAt": {
           "type": "string",
@@ -737,6 +738,9 @@
         "footnote": {
           "type": "string",
           "maxLength": 400
+        },
+        "isDeleted": {
+          "type": "boolean"
         },
         "updatedByName": {
           "type": "string",
@@ -1194,6 +1198,402 @@
         "updatedBy",
         "updatedAt"
       ]
+    },
+    "BsreTteSetting": {
+      "title": "BsreTteSetting",
+      "description": "Konfigurasi koneksi layanan Tanda Tangan Elektronik (TTE) BSrE BSSN pada konsol Pimpinan dan Super Admin (tanpa menyimpan passphrase/secret key).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "environment": {
+          "type": "string",
+          "enum": ["production", "sandbox"]
+        },
+        "signingMode": {
+          "type": "string",
+          "enum": ["bsre_api_gateway", "portal_qr_bsre"]
+        },
+        "apiBaseUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "clientId": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "unitCode": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "signerName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "signerTitle": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "signerNip": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "signerNik": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "certificateCommonName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "certificateOrganization": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "certificateCountry": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "certificateSerial": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "certificateDescription": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "certificateValidUntil": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "connectionStatus": {
+          "type": "string",
+          "enum": ["untested", "ready", "error"]
+        },
+        "lastTestedAtLabel": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "lastTestMessage": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "enabled",
+        "environment",
+        "signingMode",
+        "apiBaseUrl",
+        "clientId",
+        "unitCode",
+        "signerName",
+        "signerTitle",
+        "signerNip",
+        "signerNik",
+        "certificateSerial",
+        "certificateValidUntil",
+        "connectionStatus",
+        "lastTestedAtLabel",
+        "lastTestMessage",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "ServiceUnitConfig": {
+      "title": "ServiceUnitConfig",
+      "description": "Konfigurasi dinamis katalog layanan PTSP per satker beserta persyaratan dan aturan unggahan berkas oleh Super Admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "unitId": {
+          "type": "string",
+          "enum": [
+            "sekretariat",
+            "bimas-islam",
+            "pendis",
+            "bimas-hindu",
+            "bimas-kristen",
+            "kepegawaian"
+          ]
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "shortDesc": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 400
+        },
+        "officer": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "subServicesJson": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 500000
+        },
+        "subServiceCount": {
+          "type": "number"
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "unitId",
+        "code",
+        "title",
+        "shortDesc",
+        "officer",
+        "subServicesJson",
+        "subServiceCount",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InfoUnitConfig": {
+      "title": "InfoUnitConfig",
+      "description": "Konfigurasi identitas unit/satker pada menu Informasi yang dikelola oleh Super Admin atau Operator Seksi.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "seksiUnitId": {
+          "type": "string",
+          "enum": [
+            "sekretariat",
+            "bimas-islam",
+            "pendis",
+            "bimas-hindu",
+            "bimas-kristen",
+            "kepegawaian"
+          ]
+        },
+        "infoUnitId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "shortTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "description": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 500
+        },
+        "externalUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "seksiUnitId",
+        "infoUnitId",
+        "title",
+        "shortTitle",
+        "description",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TteVerification": {
+      "title": "TteVerification",
+      "description": "Registri publik verifikasi keaslian dokumen bertanda tangan elektronik (TTE) PTSP Kemenag Murung Raya tanpa memuat PII privat pemohon.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "verificationCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 80
+        },
+        "ticketId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "ticketNo": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "docNumber": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "docHeading": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "serviceTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 220
+        },
+        "unitSectionName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 180
+        },
+        "applicantName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "signerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "signerTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 180
+        },
+        "signerNip": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "signedAtLabel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "certificateCommonName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "certificateOrganization": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "certificateCountry": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "certificateSerial": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "certificateDescription": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "status": {
+          "type": "string",
+          "enum": ["valid", "revoked"]
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "verificationCode",
+        "ticketId",
+        "ticketNo",
+        "docNumber",
+        "docHeading",
+        "serviceTitle",
+        "unitSectionName",
+        "applicantName",
+        "signerName",
+        "signerTitle",
+        "signerNip",
+        "signedAtLabel",
+        "certificateCommonName",
+        "certificateOrganization",
+        "certificateCountry",
+        "certificateSerial",
+        "certificateDescription",
+        "status",
+        "createdBy",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -1229,6 +1629,14 @@
       "schema": { "$ref": "#/entities/InfoSectionData" },
       "description": "Data publik per subbagian menu Informasi yang dikelola oleh Super Admin atau Operator Seksi sesuai kewenangan unitnya."
     },
+    "/serviceUnitConfigs/{unitId}": {
+      "schema": { "$ref": "#/entities/ServiceUnitConfig" },
+      "description": "Konfigurasi katalog layanan PTSP dan aturan berkas persyaratan per satker yang dikelola Super Admin."
+    },
+    "/infoUnitConfigs/{unitId}": {
+      "schema": { "$ref": "#/entities/InfoUnitConfig" },
+      "description": "Konfigurasi metadata unit satker pada menu Informasi yang dikelola Super Admin atau Operator Seksi."
+    },
     "/publicComplaints/{complaintId}": {
       "schema": { "$ref": "#/entities/PublicComplaint" },
       "description": "Pengaduan masyarakat E-Pengaduan PTSP oleh akun pengunjung Google terdaftar."
@@ -1252,6 +1660,10 @@
     "/systemSettings/{settingId}": {
       "schema": { "$ref": "#/entities/PortalSystemSetting" },
       "description": "Konfigurasi sistem portal dan buku tamu otomatis oleh Super Admin."
+    },
+    "/tteVerifications/{verificationCode}": {
+      "schema": { "$ref": "#/entities/TteVerification" },
+      "description": "Registri publik verifikasi keaslian dokumen TTE berbasis QR Code (lookup tunggal berdasarkan kode verifikasi)."
     }
   }
 }
