@@ -36,12 +36,12 @@ interface SmtpConfigResponse {
 
 const DEFAULT_SMTP_STATE: SmtpConfigResponse = {
   enabled: false,
-  host: '',
+  host: 'smtp.gmail.com',
   port: 587,
   secure: false,
-  user: '',
+  user: 'kemenagmuraptsp@gmail.com',
   fromName: 'PTSP Kemenag Kab. Murung Raya',
-  fromEmail: 'murungraya@kemenag.go.id',
+  fromEmail: 'kemenagmuraptsp@gmail.com',
   hasPassword: false,
   configured: false,
   source: 'none',
@@ -57,8 +57,8 @@ const SMTP_PRESETS = [
     id: 'gmail',
     label: 'Gmail / Google Workspace',
     host: 'smtp.gmail.com',
-    port: 465,
-    secure: true,
+    port: 587,
+    secure: false,
     hint: 'Gunakan 16 digit App Password dari keamanan Akun Google (bukan kata sandi login biasa).',
   },
   {
@@ -87,14 +87,14 @@ export function SmtpEmailSettingsPanel() {
   const [testing, setTesting] = useState(false);
 
   const [enabled, setEnabled] = useState(false);
-  const [host, setHost] = useState('');
+  const [host, setHost] = useState(DEFAULT_SMTP_STATE.host);
   const [port, setPort] = useState('587');
   const [secure, setSecure] = useState(false);
-  const [smtpUser, setSmtpUser] = useState('');
+  const [smtpUser, setSmtpUser] = useState(DEFAULT_SMTP_STATE.user);
   const [smtpPass, setSmtpPass] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [fromName, setFromName] = useState('PTSP Kemenag Kab. Murung Raya');
-  const [fromEmail, setFromEmail] = useState('murungraya@kemenag.go.id');
+  const [fromEmail, setFromEmail] = useState(DEFAULT_SMTP_STATE.fromEmail);
   const [testRecipient, setTestRecipient] = useState('');
 
   const [feedback, setFeedback] = useState('');
@@ -103,12 +103,12 @@ export function SmtpEmailSettingsPanel() {
   const applyResponseToForm = (data: SmtpConfigResponse) => {
     setConfig(data);
     setEnabled(Boolean(data.enabled));
-    setHost(data.host || '');
+    setHost(data.host || DEFAULT_SMTP_STATE.host);
     setPort(String(data.port || 587));
     setSecure(Boolean(data.secure));
-    setSmtpUser(data.user || '');
+    setSmtpUser(data.user || DEFAULT_SMTP_STATE.user);
     setFromName(data.fromName || 'PTSP Kemenag Kab. Murung Raya');
-    setFromEmail(data.fromEmail || 'murungraya@kemenag.go.id');
+    setFromEmail(data.fromEmail || DEFAULT_SMTP_STATE.fromEmail);
   };
 
   useEffect(() => {
@@ -135,8 +135,8 @@ export function SmtpEmailSettingsPanel() {
         const data = (await res.json().catch(() => ({}))) as Partial<SmtpConfigResponse> & {
           error?: string;
         };
-        if (!res.ok) {
-          throw new Error(data.error || `Gagal memuat konfigurasi SMTP (HTTP ${res.status}).`);
+        if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) {
+          throw new Error(data.error || `API SMTP belum tersedia. Pastikan versi terbaru telah dideploy dengan Vercel Function. Gagal memuat konfigurasi SMTP (HTTP ${res.status}).`);
         }
         if (!cancelled) {
           applyResponseToForm({
