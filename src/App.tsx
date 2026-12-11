@@ -47,6 +47,7 @@ import {
   InovasiMuraView,
 } from '@/src/components/PtspGuideAndInfoViews';
 import { TteVerificationView } from '@/src/components/TteVerificationView';
+import { IwiLiveChat } from '@/src/components/IwiLiveChat';
 
 const STORAGE_TICKETS_KEY = 'kemenag_mura_ptsp_tickets_v1';
 const STORAGE_COMPLAINTS_KEY = 'kemenag_mura_complaints_v1';
@@ -572,7 +573,8 @@ function AppContent() {
       </div>
 
       {/* Desktop/Tablet Right-Edge Floating Sidebar Button: Kembali ke Katalog Layanan */}
-      {activeView === 'layanan' && (
+      {activeView === 'layanan' &&
+        !(!isAdmin && isAdminBerita && !isOperatorPtsp && !isOperatorSeksi && !isPimpinan) && (
         <div className="hidden md:block fixed right-0 top-1/2 -translate-y-1/2 z-30">
           <button
             type="button"
@@ -774,6 +776,11 @@ function AppContent() {
       <LoginModal />
       <SuperAdminModal />
       <OperatorModal />
+      <IwiLiveChat
+        onNavigate={handleNavigate}
+        onSelectServiceUnit={handleSelectServiceUnitById}
+        onOpenServiceSidebar={handleOpenServiceSidebar}
+      />
     </div>
   );
 }

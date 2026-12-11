@@ -71,6 +71,11 @@ export function Footer({ onNavigate }: FooterProps) {
               {[
                 { id: 'beranda' as PageView, label: 'Beranda' },
                 { id: 'profil' as PageView, label: 'Profil & Visi Misi' },
+                {
+                  id: 'profil' as PageView,
+                  label: 'Struktur Organisasi',
+                  sectionId: 'struktur-organisasi',
+                },
                 { id: 'layanan' as PageView, label: 'Katalog Layanan PTSP' },
                 { id: 'verifikasi-tte' as PageView, label: 'Verifikasi Keaslian TTE (QR)' },
                 { id: 'berita' as PageView, label: 'Berita & Media Center' },

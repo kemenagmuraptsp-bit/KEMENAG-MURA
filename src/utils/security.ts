@@ -75,6 +75,18 @@ export function isSafeAttachmentDataUrl(
   return true;
 }
 
+const SAFE_PORTRAIT_IMAGE_DATA_URL_REGEX =
+  /^data:(image\/jpeg|image\/png|image\/webp);base64,[A-Za-z0-9+/=]+$/;
+
+export function isSafePortraitImageDataUrl(
+  dataUrl: string | null | undefined,
+  maxChars = 260000
+): boolean {
+  if (!dataUrl || typeof dataUrl !== 'string') return false;
+  if (dataUrl.length < 24 || dataUrl.length > maxChars) return false;
+  return SAFE_PORTRAIT_IMAGE_DATA_URL_REGEX.test(dataUrl);
+}
+
 /**
  * Converts a strictly validated base64 data URL into an isolated Blob URL
  * so PDF/image previews and downloads do not execute inline active content.

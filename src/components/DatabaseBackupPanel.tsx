@@ -14,6 +14,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useAuthRole } from '@/src/context/AuthRoleContext';
+import { IwiMascotSettingsCard } from '@/src/components/IwiMascotSettingsCard';
 import {
   BACKUPABLE_COLLECTIONS,
   createCloudBackupSnapshot,
@@ -36,6 +37,9 @@ const COLLECTION_LABELS: Record<BackupableCollectionName, string> = {
   ptspTickets: 'Tiket Layanan PTSP',
   tteVerifications: 'Registri Verifikasi QR TTE',
   newsArticles: 'Artikel Berita Portal',
+  portalProfiles: 'Profil Kantor Kemenag',
+  orgStructureItems: 'Struktur Organisasi',
+  mediaCenterItems: 'Media Center (Foto & Video)',
   serviceUnitConfigs: 'Katalog Layanan & Berkas PTSP',
   infoSectionData: 'Menu Informasi & Excel',
   infoUnitConfigs: 'Identitas Unit Menu Informasi',
@@ -136,6 +140,7 @@ export function DatabaseBackupPanel() {
         allowOccasionalGuest,
         defaultViewAsEnabled,
         maintenanceNotice,
+        iwiMascotVariant: portalConfig.iwiMascotVariant,
       });
       setFeedback('Pengaturan sistem portal dan buku tamu otomatis berhasil disimpan.');
     } catch (err) {
@@ -634,7 +639,10 @@ export function DatabaseBackupPanel() {
         </div>
       </div>
 
-      {/* 3. Pengaturan Sistem Portal & Buku Tamu + Pembersihan */}
+      {/* 3. Pengaturan Maskot Live Chat IWI */}
+      <IwiMascotSettingsCard />
+
+      {/* 4. Pengaturan Sistem Portal & Buku Tamu + Pembersihan */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 sm:p-5 space-y-3">
           <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-1.5">

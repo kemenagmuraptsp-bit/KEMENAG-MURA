@@ -1179,6 +1179,11 @@
           "type": "string",
           "maxLength": 300
         },
+        "iwiMascotVariant": {
+          "type": "string",
+          "enum": ["default", "hijab"],
+          "description": "Pilihan versi maskot Live Chat IWI (default: tanpa jilbab, hijab: berjilbab)."
+        },
         "updatedBy": {
           "type": "string",
           "minLength": 3,
@@ -1594,6 +1599,283 @@
         "createdBy",
         "createdAt"
       ]
+    },
+    "PortalOfficeProfile": {
+      "title": "PortalOfficeProfile",
+      "description": "Konten profil resmi Kantor Kementerian Agama Kabupaten Murung Raya yang dikelola oleh Admin Berita atau Super Admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "heroKicker": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "heroTitle": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 180
+        },
+        "heroDescription": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 600
+        },
+        "historyTitle": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "historyText": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 4000
+        },
+        "buildingImage": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "visionText": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 1000
+        },
+        "missionText": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 3000
+        },
+        "statsKecamatan": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "statsKua": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "statsFee": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "leaderTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "leaderName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "leaderNip": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "leaderSummary": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "orgChartNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "heroKicker",
+        "heroTitle",
+        "heroDescription",
+        "historyTitle",
+        "historyText",
+        "buildingImage",
+        "visionText",
+        "missionText",
+        "statsKecamatan",
+        "statsKua",
+        "statsFee",
+        "leaderTitle",
+        "leaderName",
+        "leaderNip",
+        "leaderSummary",
+        "orgChartNote",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "OrgStructureItem": {
+      "title": "OrgStructureItem",
+      "description": "Data pejabat dan jabatan pada bagan Struktur Organisasi Kantor Kemenag Kab. Murung Raya yang dikelola Admin Berita atau Super Admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "positionTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "officialName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "nip": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "unitName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "level": {
+          "type": "string",
+          "enum": ["pimpinan", "eselon_iv", "koordinator", "staf"]
+        },
+        "parentId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "URL HTTPS, path aset lokal portal, atau data URL gambar terkompresi (JPEG/PNG/WebP) untuk foto pejabat.",
+          "maxLength": 260000
+        },
+        "duties": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "orderIndex": {
+          "type": "number"
+        },
+        "isDeleted": {
+          "type": "boolean"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "positionTitle",
+        "officialName",
+        "nip",
+        "unitName",
+        "level",
+        "parentId",
+        "photoUrl",
+        "duties",
+        "orderIndex",
+        "isDeleted",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "MediaCenterItem": {
+      "title": "MediaCenterItem",
+      "description": "Konten Galeri Foto dan Kanal Video YouTube pada Media Center yang dikelola Admin Berita atau Super Admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["foto", "video"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 180
+        },
+        "category": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "date": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "youtubeUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "duration": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "isDeleted": {
+          "type": "boolean"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "mediaType",
+        "title",
+        "category",
+        "date",
+        "location",
+        "imageUrl",
+        "youtubeUrl",
+        "duration",
+        "description",
+        "isDeleted",
+        "updatedBy",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1623,7 +1905,19 @@
     },
     "/newsArticles/{articleId}": {
       "schema": { "$ref": "#/entities/NewsArticle" },
-      "description": "Berita resmi dan publikasi portal Kemenag Kab. Murung Raya yang dikelola Super Admin."
+      "description": "Berita resmi dan publikasi portal Kemenag Kab. Murung Raya yang dikelola Super Admin dan Admin Berita."
+    },
+    "/portalProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/PortalOfficeProfile" },
+      "description": "Profil resmi kantor, visi, misi, sejarah, dan profil pimpinan yang dikelola Admin Berita dan Super Admin."
+    },
+    "/orgStructureItems/{itemId}": {
+      "schema": { "$ref": "#/entities/OrgStructureItem" },
+      "description": "Data pejabat dan struktur organisasi Kemenag Kab. Murung Raya yang dikelola Admin Berita dan Super Admin."
+    },
+    "/mediaCenterItems/{itemId}": {
+      "schema": { "$ref": "#/entities/MediaCenterItem" },
+      "description": "Galeri foto kegiatan dan kanal video resmi pada Media Center yang dikelola Admin Berita dan Super Admin."
     },
     "/infoSectionData/{docId}": {
       "schema": { "$ref": "#/entities/InfoSectionData" },

@@ -61,8 +61,9 @@ const NAV_ITEMS: NavItemConfig[] = [
     labelEn: 'PROFILE',
     view: 'profil',
     children: [
-      { label: 'Sejarah & Kedudukan', view: 'profil' },
-      { label: 'Visi, Misi & Pimpinan', view: 'profil' },
+      { label: 'Sejarah & Kedudukan', view: 'profil', sectionId: 'sejarah-kedudukan' },
+      { label: 'Visi, Misi & Pimpinan', view: 'profil', sectionId: 'visi-misi' },
+      { label: 'Struktur Organisasi', view: 'profil', sectionId: 'struktur-organisasi' },
       { label: 'Direktori KUA Kecamatan', view: 'kontak' },
     ],
   },

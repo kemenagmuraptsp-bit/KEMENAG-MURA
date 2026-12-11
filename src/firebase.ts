@@ -34,12 +34,14 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 import type {
+  GalleryItem,
   NewsArticle,
   RequirementFileType,
   RequirementUploadConfig,
   SatkerClassification,
   ServiceUnit,
   SubService,
+  VideoItem,
 } from '@/src/types';
 import type {
   InfoMetric,
@@ -50,6 +52,7 @@ import type {
 import {
   isSafeHttpOrRelativeUrl,
   isSafeHttpsUrl,
+  isSafePortraitImageDataUrl,
   validateStrongPassword,
 } from '@/src/utils/security';
 
@@ -3811,12 +3814,15 @@ export async function deleteGuestbookEntry(entryId: string): Promise<void> {
 /* SYSTEM SETTINGS & DATABASE BACKUP / RESTORE (SUPER ADMIN)                  */
 /* -------------------------------------------------------------------------- */
 
+export type IwiMascotVariant = 'default' | 'hijab';
+
 export interface PortalSystemConfigRecord {
   id: 'portalConfig';
   autoGuestbookEnabled: boolean;
   allowOccasionalGuest: boolean;
   defaultViewAsEnabled: boolean;
   maintenanceNotice: string;
+  iwiMascotVariant: IwiMascotVariant;
   updatedBy: string;
   updatedAt?: Timestamp | null;
 }
@@ -3827,6 +3833,7 @@ export const DEFAULT_PORTAL_CONFIG: PortalSystemConfigRecord = {
   allowOccasionalGuest: true,
   defaultViewAsEnabled: true,
   maintenanceNotice: '',
+  iwiMascotVariant: 'default',
   updatedBy: ADMIN_EMAIL,
   updatedAt: null,
 };
@@ -3853,6 +3860,7 @@ export function subscribePortalSystemConfig(
         defaultViewAsEnabled:
           typeof data.defaultViewAsEnabled === 'boolean' ? data.defaultViewAsEnabled : true,
         maintenanceNotice: String(data.maintenanceNotice ?? ''),
+        iwiMascotVariant: data.iwiMascotVariant === 'hijab' ? 'hijab' : 'default',
         updatedBy: String(data.updatedBy ?? ADMIN_EMAIL),
         updatedAt: (data.updatedAt as Timestamp | null) ?? null,
       });
@@ -3869,6 +3877,7 @@ export async function savePortalSystemConfig(params: {
   allowOccasionalGuest: boolean;
   defaultViewAsEnabled: boolean;
   maintenanceNotice: string;
+  iwiMascotVariant?: IwiMascotVariant;
 }): Promise<void> {
   const {
     adminUser,
@@ -3876,6 +3885,7 @@ export async function savePortalSystemConfig(params: {
     allowOccasionalGuest,
     defaultViewAsEnabled,
     maintenanceNotice,
+    iwiMascotVariant,
   } = params;
   const path = 'systemSettings/portalConfig';
   const adminEmail = clampStr(adminUser.email, 160, ADMIN_EMAIL);
@@ -3888,9 +3898,48 @@ export async function savePortalSystemConfig(params: {
       allowOccasionalGuest: Boolean(allowOccasionalGuest),
       defaultViewAsEnabled: Boolean(defaultViewAsEnabled),
       maintenanceNotice: clampStr(maintenanceNotice, 300),
+      iwiMascotVariant: iwiMascotVariant === 'hijab' ? 'hijab' : 'default',
       updatedBy: adminEmail,
       updatedAt: serverTimestamp(),
     });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function saveIwiMascotVariant(params: {
+  actorUser: User;
+  variant: IwiMascotVariant;
+  fallbackConfig?: PortalSystemConfigRecord;
+}): Promise<void> {
+  const { actorUser, variant, fallbackConfig } = params;
+  const normalizedVariant: IwiMascotVariant = variant === 'hijab' ? 'hijab' : 'default';
+  const path = 'systemSettings/portalConfig';
+  const actorEmail = clampStr(actorUser.email, 160, ADMIN_EMAIL);
+  const docRef = doc(db, 'systemSettings', 'portalConfig');
+
+  try {
+    await actorUser.getIdToken();
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      await updateDoc(docRef, {
+        iwiMascotVariant: normalizedVariant,
+        updatedBy: actorEmail,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const base = fallbackConfig ?? DEFAULT_PORTAL_CONFIG;
+      await setDoc(docRef, {
+        id: 'portalConfig',
+        autoGuestbookEnabled: Boolean(base.autoGuestbookEnabled),
+        allowOccasionalGuest: Boolean(base.allowOccasionalGuest),
+        defaultViewAsEnabled: Boolean(base.defaultViewAsEnabled),
+        maintenanceNotice: clampStr(base.maintenanceNotice, 300),
+        iwiMascotVariant: normalizedVariant,
+        updatedBy: actorEmail,
+        updatedAt: serverTimestamp(),
+      });
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -4322,6 +4371,822 @@ export async function lookupTteVerificationByCode(
   }
 }
 
+/* -------------------------------------------------------------------------- */
+/* PROFIL KANTOR, STRUKTUR ORGANISASI & MEDIA CENTER (ADMIN BERITA & ADMIN)   */
+/* -------------------------------------------------------------------------- */
+
+export interface PortalOfficeProfileRecord {
+  id: 'officeProfile';
+  heroKicker: string;
+  heroTitle: string;
+  heroDescription: string;
+  historyTitle: string;
+  historyText: string;
+  buildingImage: string;
+  visionText: string;
+  missionText: string;
+  statsKecamatan: string;
+  statsKua: string;
+  statsFee: string;
+  leaderTitle: string;
+  leaderName: string;
+  leaderNip: string;
+  leaderSummary: string;
+  orgChartNote: string;
+  updatedBy: string;
+  updatedAt?: Timestamp | null;
+}
+
+export const DEFAULT_OFFICE_PROFILE: PortalOfficeProfileRecord = {
+  id: 'officeProfile',
+  heroKicker: 'Profil Resmi Instansi',
+  heroTitle: 'Kantor Kementerian Agama Kabupaten Murung Raya',
+  heroDescription:
+    'Instansi vertikal Kementerian Agama Republik Indonesia di Provinsi Kalimantan Tengah yang berkomitmen menghadirkan pelayanan keagamaan dan pendidikan yang transparan, humanis, dan digital.',
+  historyTitle: 'Sejarah & Kedudukan di Bumi Tana Malai Tolung Lingu',
+  historyText:
+    'Kantor Kementerian Agama Kabupaten Murung Raya berkedudukan di ibu kota kabupaten, Puruk Cahu, tepatnya di Jl. KH. Ahmad Dahlan, Kel. Beriwit, Kec. Murung. Sejak pemekaran Kabupaten Murung Raya pada tahun 2002, Kemenag hadir sebagai garda terdepan dalam membina kehidupan beragama yang rukun, harmonis, dan inklusif di wilayah utara Kalimantan Tengah.\n\nMelalui penguatan Pelayanan Terpadu Satu Pintu (PTSP) dengan nilai layanan PRIMA (Profesional, Responsif, Integritas, Modern, Akuntabel), seluruh pelayanan publik dari Subbagian Tata Usaha, Bimas Islam, Pendidikan Islam, Bimas Kristen, Bimas Hindu, hingga KUA di kecamatan terintegrasi secara akuntabel dan bebas pungutan liar.',
+  buildingImage: '',
+  visionText:
+    '"Kementerian Agama yang profesional dan andal dalam membangun masyarakat yang saleh, moderat, cerdas dan unggul untuk mewujudkan Indonesia maju yang berdaulat, mandiri, dan berkepribadian berdasarkan gotong royong."',
+  missionText:
+    'Meningkatkan kualitas kesalehan umat beragama dan penguatan moderasi beragama di Murung Raya.\nMeningkatkan layanan keagamaan yang adil, mudah, dan merata hingga kecamatan pedalaman.\nMeningkatkan kualitas pendidikan madrasah dan pendidikan agama yang unggul dan adaptif.\nMewujudkan tata kelola pemerintahan yang bersih, akuntabel, dan terpercaya berbasis digital (PTSP).',
+  statsKecamatan: '10',
+  statsKua: '9+',
+  statsFee: 'Rp 0',
+  leaderTitle: 'Kepala Kantor Kementerian Agama Kab. Murung Raya',
+  leaderName: 'H. Maslan, S.Ag., M.Pd.',
+  leaderNip: '197005121998031004',
+  leaderSummary:
+    'Memimpin penyelenggaraan tugas dan fungsi Kementerian Agama di Kabupaten Murung Raya dalam membina kerukunan umat beragama, pendidikan keagamaan, serta transformasi layanan publik PTSP berbasis digital.',
+  orgChartNote:
+    'Bagan struktur organisasi dan daftar pejabat definitif/pelaksana diperbarui secara berkala oleh Admin Berita / Humas sesuai Keputusan Menteri Agama dan penetapan satker terbaru.',
+  updatedBy: ADMIN_EMAIL,
+  updatedAt: null,
+};
+
+export function subscribePortalOfficeProfile(
+  onData: (profile: PortalOfficeProfileRecord) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const docRef = doc(db, 'portalProfiles', 'officeProfile');
+  return onSnapshot(
+    docRef,
+    (snap) => {
+      if (!snap.exists()) {
+        onData(DEFAULT_OFFICE_PROFILE);
+        return;
+      }
+      const data = snap.data();
+      onData({
+        id: 'officeProfile',
+        heroKicker: String(data.heroKicker || DEFAULT_OFFICE_PROFILE.heroKicker),
+        heroTitle: String(data.heroTitle || DEFAULT_OFFICE_PROFILE.heroTitle),
+        heroDescription: String(data.heroDescription || DEFAULT_OFFICE_PROFILE.heroDescription),
+        historyTitle: String(data.historyTitle || DEFAULT_OFFICE_PROFILE.historyTitle),
+        historyText: String(data.historyText || DEFAULT_OFFICE_PROFILE.historyText),
+        buildingImage: String(data.buildingImage ?? ''),
+        visionText: String(data.visionText || DEFAULT_OFFICE_PROFILE.visionText),
+        missionText: String(data.missionText || DEFAULT_OFFICE_PROFILE.missionText),
+        statsKecamatan: String(data.statsKecamatan || DEFAULT_OFFICE_PROFILE.statsKecamatan),
+        statsKua: String(data.statsKua || DEFAULT_OFFICE_PROFILE.statsKua),
+        statsFee: String(data.statsFee || DEFAULT_OFFICE_PROFILE.statsFee),
+        leaderTitle: String(data.leaderTitle || DEFAULT_OFFICE_PROFILE.leaderTitle),
+        leaderName: String(data.leaderName || DEFAULT_OFFICE_PROFILE.leaderName),
+        leaderNip: String(data.leaderNip ?? DEFAULT_OFFICE_PROFILE.leaderNip),
+        leaderSummary: String(data.leaderSummary ?? DEFAULT_OFFICE_PROFILE.leaderSummary),
+        orgChartNote: String(data.orgChartNote ?? DEFAULT_OFFICE_PROFILE.orgChartNote),
+        updatedBy: String(data.updatedBy || ADMIN_EMAIL),
+        updatedAt: (data.updatedAt as Timestamp | null) ?? null,
+      });
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export async function savePortalOfficeProfile(params: {
+  actorUser: User;
+  profile: Omit<PortalOfficeProfileRecord, 'id' | 'updatedBy' | 'updatedAt'>;
+}): Promise<void> {
+  const { actorUser, profile } = params;
+  const path = 'portalProfiles/officeProfile';
+  const actorEmail = clampStr(actorUser.email, 160, ADMIN_EMAIL);
+
+  const cleanBuildingImage = clampStr(profile.buildingImage, 500);
+  if (
+    cleanBuildingImage &&
+    (!isSafeHttpOrRelativeUrl(cleanBuildingImage) ||
+      !(
+        cleanBuildingImage.startsWith('https://') ||
+        cleanBuildingImage.startsWith('/') ||
+        cleanBuildingImage.startsWith('assets/')
+      ))
+  ) {
+    throw new Error('URL foto gedung harus berupa tautan HTTPS yang valid atau aset lokal portal.');
+  }
+
+  const cleanHistory = clampStr(profile.historyText, 4000);
+  const cleanVision = clampStr(profile.visionText, 1000);
+  const cleanMission = clampStr(profile.missionText, 3000);
+  if (cleanHistory.length < 10 || cleanVision.length < 5 || cleanMission.length < 5) {
+    throw new Error('Sejarah kantor, visi, dan misi wajib diisi secara lengkap.');
+  }
+
+  try {
+    await actorUser.getIdToken();
+    await setDoc(doc(db, 'portalProfiles', 'officeProfile'), {
+      id: 'officeProfile',
+      heroKicker: clampStr(profile.heroKicker, 120, DEFAULT_OFFICE_PROFILE.heroKicker),
+      heroTitle: clampStr(profile.heroTitle, 180, DEFAULT_OFFICE_PROFILE.heroTitle),
+      heroDescription: clampStr(
+        profile.heroDescription,
+        600,
+        DEFAULT_OFFICE_PROFILE.heroDescription
+      ),
+      historyTitle: clampStr(profile.historyTitle, 160, DEFAULT_OFFICE_PROFILE.historyTitle),
+      historyText: cleanHistory,
+      buildingImage: cleanBuildingImage,
+      visionText: cleanVision,
+      missionText: cleanMission,
+      statsKecamatan: clampStr(profile.statsKecamatan, 40, DEFAULT_OFFICE_PROFILE.statsKecamatan),
+      statsKua: clampStr(profile.statsKua, 40, DEFAULT_OFFICE_PROFILE.statsKua),
+      statsFee: clampStr(profile.statsFee, 40, DEFAULT_OFFICE_PROFILE.statsFee),
+      leaderTitle: clampStr(profile.leaderTitle, 160, DEFAULT_OFFICE_PROFILE.leaderTitle),
+      leaderName: clampStr(profile.leaderName, 120, DEFAULT_OFFICE_PROFILE.leaderName),
+      leaderNip: clampStr(profile.leaderNip, 40),
+      leaderSummary: clampStr(profile.leaderSummary, 800),
+      orgChartNote: clampStr(profile.orgChartNote, 500),
+      updatedBy: actorEmail,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function resetPortalOfficeProfile(): Promise<void> {
+  const path = 'portalProfiles/officeProfile';
+  try {
+    if (auth.currentUser) {
+      await auth.currentUser.getIdToken();
+    }
+    await deleteDoc(doc(db, 'portalProfiles', 'officeProfile'));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export type OrgStructureLevel = 'pimpinan' | 'eselon_iv' | 'koordinator' | 'staf';
+
+export interface OrgStructureItemRecord {
+  id: string;
+  positionTitle: string;
+  officialName: string;
+  nip: string;
+  unitName: string;
+  level: OrgStructureLevel;
+  parentId: string;
+  photoUrl: string;
+  duties: string;
+  orderIndex: number;
+  isDeleted: boolean;
+  updatedBy?: string;
+  updatedAt?: Timestamp | null;
+}
+
+export const DEFAULT_ORG_STRUCTURE_ITEMS: OrgStructureItemRecord[] = [
+  {
+    id: 'org-kepala-kantor',
+    positionTitle: 'Kepala Kantor Kementerian Agama',
+    officialName: 'H. Maslan, S.Ag., M.Pd.',
+    nip: '197005121998031004',
+    unitName: 'Kankemenag Kab. Murung Raya',
+    level: 'pimpinan',
+    parentId: '',
+    photoUrl: '',
+    duties:
+      'Memimpin, mengoordinasikan, dan bertanggung jawab penuh atas penyelenggaraan tugas dan fungsi Kementerian Agama di Kabupaten Murung Raya.',
+    orderIndex: 1,
+    isDeleted: false,
+  },
+  {
+    id: 'org-kasubbag-tu',
+    positionTitle: 'Kepala Sub Bagian Tata Usaha',
+    officialName: 'Pejabat Kasubbag Tata Usaha',
+    nip: '',
+    unitName: 'Sub Bagian Tata Usaha / Sekretariat',
+    level: 'eselon_iv',
+    parentId: 'org-kepala-kantor',
+    photoUrl: '',
+    duties:
+      'Mengoordinasikan urusan perencanaan, keuangan, kepegawaian, ortala, umum, humas, kerukunan umat beragama, serta operasional PTSP.',
+    orderIndex: 2,
+    isDeleted: false,
+  },
+  {
+    id: 'org-kasi-bimas-islam',
+    positionTitle: 'Kepala Seksi Bimbingan Masyarakat Islam',
+    officialName: 'Pejabat Kasi Bimas Islam',
+    nip: '',
+    unitName: 'Seksi Bimas Islam',
+    level: 'eselon_iv',
+    parentId: 'org-kepala-kantor',
+    photoUrl: '',
+    duties:
+      'Melaksanakan pelayanan urusan agama Islam, pembinaan KUA kecamatan, kepenghuluan, penyuluhan agama, kemasjidan, dan hisab rukyat.',
+    orderIndex: 3,
+    isDeleted: false,
+  },
+  {
+    id: 'org-kasi-pendis',
+    positionTitle: 'Kepala Seksi Pendidikan Islam',
+    officialName: 'Pejabat Kasi Pendidikan Islam',
+    nip: '',
+    unitName: 'Seksi Pendidikan Islam (Pendis)',
+    level: 'eselon_iv',
+    parentId: 'org-kepala-kantor',
+    photoUrl: '',
+    duties:
+      'Membina penyelenggaraan pendidikan madrasah (RA/MI/MTs/MA), pendidikan agama Islam di sekolah umum, pendidikan diniyah, dan pondok pesantren.',
+    orderIndex: 4,
+    isDeleted: false,
+  },
+  {
+    id: 'org-peny-kristen',
+    positionTitle: 'Penyelenggara Bimbingan Masyarakat Kristen',
+    officialName: 'Pejabat Penyelenggara Bimas Kristen',
+    nip: '',
+    unitName: 'Penyelenggara Bimas Kristen',
+    level: 'eselon_iv',
+    parentId: 'org-kepala-kantor',
+    photoUrl: '',
+    duties:
+      'Melaksanakan layanan pendaftaran lembaga keagamaan Kristen, rekomendasi bantuan rumah ibadah, pembinaan penyuluh, dan pendidikan agama Kristen.',
+    orderIndex: 5,
+    isDeleted: false,
+  },
+  {
+    id: 'org-peny-hindu',
+    positionTitle: 'Penyelenggara Bimbingan Masyarakat Hindu',
+    officialName: 'Pejabat Penyelenggara Bimas Hindu',
+    nip: '',
+    unitName: 'Penyelenggara Bimas Hindu',
+    level: 'eselon_iv',
+    parentId: 'org-kepala-kantor',
+    photoUrl: '',
+    duties:
+      'Melaksanakan layanan keagamaan Hindu/Kaharingan, pembinaan pasraman, rekomendasi rumah ibadah/Balai Basarah, dan pendataan umat.',
+    orderIndex: 6,
+    isDeleted: false,
+  },
+  {
+    id: 'org-peny-zawa',
+    positionTitle: 'Penyelenggara Zakat dan Wakaf',
+    officialName: 'Pejabat Penyelenggara Zakat & Wakaf',
+    nip: '',
+    unitName: 'Penyelenggara Zakat & Wakaf',
+    level: 'eselon_iv',
+    parentId: 'org-kepala-kantor',
+    photoUrl: '',
+    duties:
+      'Melaksanakan pembinaan pengelolaan zakat, sertifikasi tanah wakaf bersama BPN/KUA, pemberdayaan wakaf produktif, dan pendataan nazhir.',
+    orderIndex: 7,
+    isDeleted: false,
+  },
+  {
+    id: 'org-koor-kua',
+    positionTitle: 'Kepala KUA Kecamatan Se-Kabupaten Murung Raya',
+    officialName: 'Koordinator KUA (9 Kecamatan)',
+    nip: '',
+    unitName: 'Kantor Urusan Agama (KUA)',
+    level: 'koordinator',
+    parentId: 'org-kasi-bimas-islam',
+    photoUrl: '',
+    duties:
+      'Pelaksana layanan pencatatan nikah & rujuk, bimbingan perkawinan, layanan zakat/wakaf tingkat kecamatan, dan bimbingan keagamaan masyarakat.',
+    orderIndex: 8,
+    isDeleted: false,
+  },
+  {
+    id: 'org-koor-madrasah',
+    positionTitle: 'Kepala Madrasah Negeri (MIN, MTsN, MAN)',
+    officialName: 'Satuan Pendidikan Madrasah Negeri',
+    nip: '',
+    unitName: 'Madrasah Negeri Murung Raya',
+    level: 'koordinator',
+    parentId: 'org-kasi-pendis',
+    photoUrl: '',
+    duties:
+      'Menyelenggarakan pendidikan formal berciri khas Islam secara profesional di bawah koordinasi Seksi Pendidikan Islam.',
+    orderIndex: 9,
+    isDeleted: false,
+  },
+];
+
+export function subscribeOrgStructureItems(
+  onData: (rows: OrgStructureItemRecord[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const path = 'orgStructureItems';
+  const q = query(collection(db, path), limit(150));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: OrgStructureItemRecord[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        const rawLevel = String(data.level ?? 'staf');
+        const level: OrgStructureLevel =
+          rawLevel === 'pimpinan' ||
+          rawLevel === 'eselon_iv' ||
+          rawLevel === 'koordinator' ||
+          rawLevel === 'staf'
+            ? rawLevel
+            : 'staf';
+
+        return {
+          id: String(data.id ?? d.id),
+          positionTitle: String(data.positionTitle ?? ''),
+          officialName: String(data.officialName ?? ''),
+          nip: String(data.nip ?? ''),
+          unitName: String(data.unitName ?? ''),
+          level,
+          parentId: String(data.parentId ?? ''),
+          photoUrl: String(data.photoUrl ?? ''),
+          duties: String(data.duties ?? ''),
+          orderIndex: typeof data.orderIndex === 'number' ? data.orderIndex : 99,
+          isDeleted: Boolean(data.isDeleted),
+          updatedBy: String(data.updatedBy ?? ADMIN_EMAIL),
+          updatedAt: (data.updatedAt as Timestamp | null) ?? null,
+        };
+      });
+      onData(items);
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export const MAX_ORG_PHOTO_DATA_URL_CHARS = 260000;
+
+function sanitizeOrgPhotoUrl(raw?: string): string {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) return '';
+  if (isSafePortraitImageDataUrl(trimmed, MAX_ORG_PHOTO_DATA_URL_CHARS)) {
+    return trimmed;
+  }
+  if (
+    trimmed.length <= 500 &&
+    isSafeHttpOrRelativeUrl(trimmed) &&
+    (trimmed.startsWith('https://') || trimmed.startsWith('/') || trimmed.startsWith('assets/'))
+  ) {
+    return trimmed;
+  }
+  throw new Error(
+    'Foto pejabat harus berupa gambar unggahan (JPG/PNG/WebP) yang valid atau tautan HTTPS yang aman.'
+  );
+}
+
+export async function saveOrgStructureItem(params: {
+  actorUser: User;
+  id?: string;
+  positionTitle: string;
+  officialName: string;
+  nip?: string;
+  unitName: string;
+  level: OrgStructureLevel;
+  parentId?: string;
+  photoUrl?: string;
+  duties?: string;
+  orderIndex?: number;
+}): Promise<string> {
+  const {
+    actorUser,
+    id,
+    positionTitle,
+    officialName,
+    nip,
+    unitName,
+    level,
+    parentId,
+    photoUrl,
+    duties,
+    orderIndex = 10,
+  } = params;
+
+  const cleanPos = clampStr(positionTitle, 160);
+  const cleanName = clampStr(officialName, 120);
+  const cleanUnit = clampStr(unitName, 140);
+  const cleanPhoto = sanitizeOrgPhotoUrl(photoUrl);
+
+  if (cleanPos.length < 2 || cleanName.length < 2 || cleanUnit.length < 2) {
+    throw new Error('Nama jabatan, nama pejabat, dan satuan kerja wajib diisi.');
+  }
+
+  const itemId =
+    id && /^[a-zA-Z0-9_\-]+$/.test(id)
+      ? id
+      : `org_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const path = `orgStructureItems/${itemId}`;
+  const actorEmail = clampStr(actorUser.email, 160, ADMIN_EMAIL);
+  const safeOrder = Math.max(0, Math.min(500, Math.round(Number(orderIndex) || 0)));
+
+  try {
+    await actorUser.getIdToken();
+    await setDoc(doc(db, 'orgStructureItems', itemId), {
+      id: itemId,
+      positionTitle: cleanPos,
+      officialName: cleanName,
+      nip: clampStr(nip, 40),
+      unitName: cleanUnit,
+      level,
+      parentId: clampStr(parentId, 128),
+      photoUrl: cleanPhoto,
+      duties: clampStr(duties, 400),
+      orderIndex: safeOrder,
+      isDeleted: false,
+      updatedBy: actorEmail,
+      updatedAt: serverTimestamp(),
+    });
+    return itemId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteOrgStructureItem(params: {
+  actorUser: User;
+  item: OrgStructureItemRecord;
+  isBuiltIn: boolean;
+}): Promise<void> {
+  const { actorUser, item, isBuiltIn } = params;
+  const path = `orgStructureItems/${item.id}`;
+  const docRef = doc(db, 'orgStructureItems', item.id);
+  const actorEmail = clampStr(actorUser.email, 160, ADMIN_EMAIL);
+
+  try {
+    await actorUser.getIdToken();
+    if (!isBuiltIn) {
+      await deleteDoc(docRef);
+      return;
+    }
+    await setDoc(docRef, {
+      id: item.id,
+      positionTitle: clampStr(item.positionTitle, 160, 'Jabatan'),
+      officialName: clampStr(item.officialName, 120, 'Pejabat'),
+      nip: clampStr(item.nip, 40),
+      unitName: clampStr(item.unitName, 140, 'Kankemenag Murung Raya'),
+      level: item.level,
+      parentId: clampStr(item.parentId, 128),
+      photoUrl: (() => {
+        try {
+          return sanitizeOrgPhotoUrl(item.photoUrl);
+        } catch {
+          return '';
+        }
+      })(),
+      duties: clampStr(item.duties, 400),
+      orderIndex: Math.max(0, Math.min(500, Math.round(Number(item.orderIndex) || 0))),
+      isDeleted: true,
+      updatedBy: actorEmail,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function restoreBuiltInOrgStructureItem(itemId: string): Promise<void> {
+  const path = `orgStructureItems/${itemId}`;
+  try {
+    if (auth.currentUser) {
+      await auth.currentUser.getIdToken();
+    }
+    await deleteDoc(doc(db, 'orgStructureItems', itemId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function mergeOrgStructureItems(
+  staticItems: OrgStructureItemRecord[],
+  cloudItems: OrgStructureItemRecord[]
+): OrgStructureItemRecord[] {
+  const staticIds = new Set(staticItems.map((i) => i.id));
+  const cloudById = new Map(cloudItems.map((c) => [c.id, c]));
+
+  const mergedStatic: OrgStructureItemRecord[] = [];
+  for (const s of staticItems) {
+    const override = cloudById.get(s.id);
+    if (override) {
+      if (override.isDeleted) continue;
+      mergedStatic.push(override);
+    } else {
+      mergedStatic.push(s);
+    }
+  }
+
+  const customCloud = cloudItems.filter((c) => !staticIds.has(c.id) && !c.isDeleted);
+  const combined = [...mergedStatic, ...customCloud];
+  const levelRank: Record<OrgStructureLevel, number> = {
+    pimpinan: 0,
+    eselon_iv: 1,
+    koordinator: 2,
+    staf: 3,
+  };
+  combined.sort((a, b) => {
+    if (a.orderIndex !== b.orderIndex) return a.orderIndex - b.orderIndex;
+    return levelRank[a.level] - levelRank[b.level];
+  });
+  return combined;
+}
+
+export type MediaCenterType = 'foto' | 'video';
+
+export interface MediaCenterItemRecord {
+  id: string;
+  mediaType: MediaCenterType;
+  title: string;
+  category: string;
+  date: string;
+  location: string;
+  imageUrl: string;
+  youtubeUrl: string;
+  duration: string;
+  description: string;
+  isDeleted: boolean;
+  updatedBy?: string;
+  updatedAt?: Timestamp | null;
+}
+
+export function subscribeMediaCenterItems(
+  onData: (rows: MediaCenterItemRecord[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const path = 'mediaCenterItems';
+  const q = query(collection(db, path), limit(150));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const rows: MediaCenterItemRecord[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        const mediaType: MediaCenterType = data.mediaType === 'video' ? 'video' : 'foto';
+        return {
+          id: String(data.id ?? d.id),
+          mediaType,
+          title: String(data.title ?? ''),
+          category: String(data.category ?? 'Kegiatan'),
+          date: String(data.date ?? ''),
+          location: String(data.location ?? ''),
+          imageUrl: String(data.imageUrl ?? ''),
+          youtubeUrl: String(data.youtubeUrl ?? ''),
+          duration: String(data.duration ?? ''),
+          description: String(data.description ?? ''),
+          isDeleted: Boolean(data.isDeleted),
+          updatedBy: String(data.updatedBy ?? ADMIN_EMAIL),
+          updatedAt: (data.updatedAt as Timestamp | null) ?? null,
+        };
+      });
+      rows.sort(
+        (a, b) =>
+          (b.updatedAt?.toMillis?.() ?? 0) - (a.updatedAt?.toMillis?.() ?? 0)
+      );
+      onData(rows);
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export async function saveMediaCenterItem(params: {
+  actorUser: User;
+  id?: string;
+  mediaType: MediaCenterType;
+  title: string;
+  category: string;
+  date?: string;
+  location?: string;
+  imageUrl: string;
+  youtubeUrl?: string;
+  duration?: string;
+  description?: string;
+}): Promise<string> {
+  const {
+    actorUser,
+    id,
+    mediaType,
+    title,
+    category,
+    date,
+    location,
+    imageUrl,
+    youtubeUrl,
+    duration,
+    description,
+  } = params;
+
+  const cleanTitle = clampStr(title, 180);
+  const cleanCategory = clampStr(category, 80, mediaType === 'video' ? 'Video' : 'Kegiatan');
+  const cleanImage = clampStr(imageUrl, 500);
+  const cleanYoutube = clampStr(youtubeUrl, 500);
+
+  if (cleanTitle.length < 2) {
+    throw new Error('Judul media wajib diisi minimal 2 karakter.');
+  }
+  if (!cleanImage) {
+    throw new Error('Gambar/thumbnail media wajib diisi.');
+  }
+  if (
+    !isSafeHttpOrRelativeUrl(cleanImage) ||
+    !(cleanImage.startsWith('https://') || cleanImage.startsWith('/') || cleanImage.startsWith('assets/'))
+  ) {
+    throw new Error('URL gambar/thumbnail harus menggunakan HTTPS yang valid atau aset lokal portal.');
+  }
+  if (mediaType === 'video' && (!cleanYoutube || !isSafeHttpsUrl(cleanYoutube))) {
+    throw new Error('Tautan video YouTube wajib diawali dengan https:// yang valid.');
+  }
+  if (cleanYoutube && !isSafeHttpsUrl(cleanYoutube)) {
+    throw new Error('Tautan YouTube harus diawali dengan https:// yang valid.');
+  }
+
+  const itemId =
+    id && /^[a-zA-Z0-9_\-]+$/.test(id)
+      ? id
+      : `mc_${mediaType}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const path = `mediaCenterItems/${itemId}`;
+  const actorEmail = clampStr(actorUser.email, 160, ADMIN_EMAIL);
+
+  try {
+    await actorUser.getIdToken();
+    await setDoc(doc(db, 'mediaCenterItems', itemId), {
+      id: itemId,
+      mediaType,
+      title: cleanTitle,
+      category: cleanCategory,
+      date: clampStr(date, 60, formatTodayLabel()),
+      location: clampStr(location, 140),
+      imageUrl: cleanImage,
+      youtubeUrl: mediaType === 'video' ? cleanYoutube : '',
+      duration: mediaType === 'video' ? clampStr(duration, 30, '03:30') : '',
+      description: clampStr(description, 600),
+      isDeleted: false,
+      updatedBy: actorEmail,
+      updatedAt: serverTimestamp(),
+    });
+    return itemId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteMediaCenterItem(params: {
+  actorUser: User;
+  item: {
+    id: string;
+    mediaType: MediaCenterType;
+    title: string;
+    category: string;
+    date: string;
+    location?: string;
+    imageUrl: string;
+    youtubeUrl?: string;
+    duration?: string;
+    description?: string;
+  };
+  isBuiltIn: boolean;
+}): Promise<void> {
+  const { actorUser, item, isBuiltIn } = params;
+  const path = `mediaCenterItems/${item.id}`;
+  const docRef = doc(db, 'mediaCenterItems', item.id);
+  const actorEmail = clampStr(actorUser.email, 160, ADMIN_EMAIL);
+
+  try {
+    await actorUser.getIdToken();
+    if (!isBuiltIn) {
+      await deleteDoc(docRef);
+      return;
+    }
+    await setDoc(docRef, {
+      id: item.id,
+      mediaType: item.mediaType,
+      title: clampStr(item.title, 180, 'Media'),
+      category: clampStr(item.category, 80, 'Kegiatan'),
+      date: clampStr(item.date, 60, formatTodayLabel()),
+      location: clampStr(item.location, 140),
+      imageUrl: clampStr(item.imageUrl, 500),
+      youtubeUrl: item.mediaType === 'video' ? clampStr(item.youtubeUrl, 500) : '',
+      duration: item.mediaType === 'video' ? clampStr(item.duration, 30) : '',
+      description: clampStr(item.description, 600),
+      isDeleted: true,
+      updatedBy: actorEmail,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function restoreBuiltInMediaCenterItem(itemId: string): Promise<void> {
+  const path = `mediaCenterItems/${itemId}`;
+  try {
+    if (auth.currentUser) {
+      await auth.currentUser.getIdToken();
+    }
+    await deleteDoc(doc(db, 'mediaCenterItems', itemId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function mergeGalleryItems(
+  staticPhotos: GalleryItem[],
+  cloudItems: MediaCenterItemRecord[]
+): GalleryItem[] {
+  const cloudPhotos = cloudItems.filter((c) => c.mediaType === 'foto');
+  const staticIds = new Set(staticPhotos.map((p) => p.id));
+  const cloudById = new Map(cloudPhotos.map((c) => [c.id, c]));
+
+  const customCloud: GalleryItem[] = cloudPhotos
+    .filter((c) => !staticIds.has(c.id) && !c.isDeleted)
+    .map((c) => ({
+      id: c.id,
+      title: c.title,
+      category: c.category,
+      date: c.date,
+      location: c.location || 'Puruk Cahu, Murung Raya',
+      image: c.imageUrl,
+    }));
+
+  const mergedStatic: GalleryItem[] = [];
+  for (const s of staticPhotos) {
+    const override = cloudById.get(s.id);
+    if (override) {
+      if (override.isDeleted) continue;
+      mergedStatic.push({
+        id: override.id,
+        title: override.title,
+        category: override.category,
+        date: override.date,
+        location: override.location || s.location,
+        image: override.imageUrl || s.image,
+      });
+    } else {
+      mergedStatic.push(s);
+    }
+  }
+
+  return [...customCloud, ...mergedStatic];
+}
+
+export function mergeVideoItems(
+  staticVideos: VideoItem[],
+  cloudItems: MediaCenterItemRecord[]
+): VideoItem[] {
+  const cloudVideos = cloudItems.filter((c) => c.mediaType === 'video');
+  const staticIds = new Set(staticVideos.map((v) => v.id));
+  const cloudById = new Map(cloudVideos.map((c) => [c.id, c]));
+
+  const customCloud: VideoItem[] = cloudVideos
+    .filter((c) => !staticIds.has(c.id) && !c.isDeleted)
+    .map((c) => ({
+      id: c.id,
+      title: c.title,
+      category: c.category,
+      date: c.date,
+      duration: c.duration || '03:00',
+      thumbnail: c.imageUrl,
+      youtubeUrl: c.youtubeUrl || 'https://www.youtube.com/',
+      description: c.description || '',
+    }));
+
+  const mergedStatic: VideoItem[] = [];
+  for (const s of staticVideos) {
+    const override = cloudById.get(s.id);
+    if (override) {
+      if (override.isDeleted) continue;
+      mergedStatic.push({
+        id: override.id,
+        title: override.title,
+        category: override.category,
+        date: override.date,
+        duration: override.duration || s.duration,
+        thumbnail: override.imageUrl || s.thumbnail,
+        youtubeUrl: override.youtubeUrl || s.youtubeUrl,
+        description: override.description || s.description,
+      });
+    } else {
+      mergedStatic.push(s);
+    }
+  }
+
+  return [...customCloud, ...mergedStatic];
+}
+
 export const BACKUPABLE_COLLECTIONS = [
   'users',
   'verifiedEmployees',
@@ -4329,6 +5194,9 @@ export const BACKUPABLE_COLLECTIONS = [
   'ptspTickets',
   'tteVerifications',
   'newsArticles',
+  'portalProfiles',
+  'orgStructureItems',
+  'mediaCenterItems',
   'serviceUnitConfigs',
   'infoSectionData',
   'infoUnitConfigs',

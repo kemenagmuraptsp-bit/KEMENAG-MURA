@@ -4,15 +4,20 @@ import {
   ADMIN_EMAIL,
   auth,
   completeGoogleRedirectSignIn,
+  DEFAULT_OFFICE_PROFILE,
+  DEFAULT_ORG_STRUCTURE_ITEMS,
   DEFAULT_PORTAL_CONFIG,
   getLocalDateKey,
   isEligibleSessionUser,
   isGoogleAuthUser,
   isNipEmployeeEmail,
   mapFirebaseAuthError,
+  mergeGalleryItems,
   mergeInformasiUnits,
   mergeNewsArticles,
+  mergeOrgStructureItems,
   mergeServiceUnits,
+  mergeVideoItems,
   recordGuestbookEntry,
   registerEmployeeNipRequest,
   registerPublicWithEmail,
@@ -25,10 +30,13 @@ import {
   subscribeAllEmployeeRequests,
   subscribeInfoSectionData,
   subscribeInfoUnitConfigs,
+  subscribeMediaCenterItems,
   subscribeMyEmployeeRequest,
   subscribeMyUserProfile,
   subscribeMyVerifiedEmployee,
   subscribeNewsArticles,
+  subscribeOrgStructureItems,
+  subscribePortalOfficeProfile,
   subscribePortalSystemConfig,
   subscribePtspTickets,
   subscribeServiceUnitConfigs,
@@ -42,16 +50,19 @@ import {
   type EmployeeOperatorRole,
   type EmployeeRequestRecord,
   type EmployeeUnitCategory,
+  type MediaCenterItemRecord,
   type OperatorUnitAssignment,
+  type OrgStructureItemRecord,
+  type PortalOfficeProfileRecord,
   type PortalSystemConfigRecord,
   type SeksiUnitId,
   type TicketSubscriptionScope,
   type UserProfileRecord,
   type VerifiedEmployeeRecord,
 } from '@/src/firebase';
-import { NEWS_ARTICLES, SERVICE_UNITS } from '@/src/data/kemenagData';
+import { GALLERY_ITEMS, NEWS_ARTICLES, SERVICE_UNITS, VIDEO_ITEMS } from '@/src/data/kemenagData';
 import { INFORMASI_UNITS, type InformasiUnitConfig } from '@/src/data/informasiData';
-import type { NewsArticle, ServiceUnit } from '@/src/types';
+import type { GalleryItem, NewsArticle, ServiceUnit, VideoItem } from '@/src/types';
 
 export type SuperAdminViewAsRole =
   | 'super_admin'
@@ -140,6 +151,12 @@ interface AuthRoleContextValue {
   accountTier: AccountTier | 'tamu';
   newsArticles: NewsArticle[];
   cloudNewsArticles: CloudNewsArticleRecord[];
+  officeProfile: PortalOfficeProfileRecord;
+  orgStructureItems: OrgStructureItemRecord[];
+  cloudOrgStructureItems: OrgStructureItemRecord[];
+  galleryItems: GalleryItem[];
+  videoItems: VideoItem[];
+  cloudMediaCenterItems: MediaCenterItemRecord[];
   serviceUnits: ServiceUnit[];
   cloudServiceUnitConfigs: CloudServiceUnitConfigRecord[];
   infoUnits: InformasiUnitConfig[];
@@ -267,6 +284,13 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
   const [myOrAllTickets, setMyOrAllTickets] = useState<CloudPtspTicketRecord[]>([]);
   const [adminPendingRequests, setAdminPendingRequests] = useState<EmployeeRequestRecord[]>([]);
   const [cloudNewsArticles, setCloudNewsArticles] = useState<CloudNewsArticleRecord[]>([]);
+  const [officeProfile, setOfficeProfile] = useState<PortalOfficeProfileRecord>(
+    DEFAULT_OFFICE_PROFILE
+  );
+  const [cloudOrgStructureItems, setCloudOrgStructureItems] = useState<OrgStructureItemRecord[]>(
+    []
+  );
+  const [cloudMediaCenterItems, setCloudMediaCenterItems] = useState<MediaCenterItemRecord[]>([]);
   const [cloudServiceUnitConfigs, setCloudServiceUnitConfigs] = useState<
     CloudServiceUnitConfigRecord[]
   >([]);
@@ -387,6 +411,21 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
     [cloudNewsArticles]
   );
 
+  const orgStructureItems = useMemo(
+    () => mergeOrgStructureItems(DEFAULT_ORG_STRUCTURE_ITEMS, cloudOrgStructureItems),
+    [cloudOrgStructureItems]
+  );
+
+  const galleryItems = useMemo(
+    () => mergeGalleryItems(GALLERY_ITEMS, cloudMediaCenterItems),
+    [cloudMediaCenterItems]
+  );
+
+  const videoItems = useMemo(
+    () => mergeVideoItems(VIDEO_ITEMS, cloudMediaCenterItems),
+    [cloudMediaCenterItems]
+  );
+
   const serviceUnits = useMemo(
     () => mergeServiceUnits(SERVICE_UNITS, cloudServiceUnitConfigs),
     [cloudServiceUnitConfigs]
@@ -402,6 +441,24 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
       (rows) => setCloudNewsArticles(rows),
       () => {
         // Fallback smoothly to static NEWS_ARTICLES on transient connectivity failure
+      }
+    );
+    const unsubOfficeProfile = subscribePortalOfficeProfile(
+      (prof) => setOfficeProfile(prof),
+      () => {
+        // Fallback smoothly to DEFAULT_OFFICE_PROFILE
+      }
+    );
+    const unsubOrgStructure = subscribeOrgStructureItems(
+      (rows) => setCloudOrgStructureItems(rows),
+      () => {
+        // Fallback smoothly to DEFAULT_ORG_STRUCTURE_ITEMS
+      }
+    );
+    const unsubMediaCenter = subscribeMediaCenterItems(
+      (rows) => setCloudMediaCenterItems(rows),
+      () => {
+        // Fallback smoothly to GALLERY_ITEMS & VIDEO_ITEMS
       }
     );
     const unsubServices = subscribeServiceUnitConfigs(
@@ -430,6 +487,9 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
     );
     return () => {
       unsubNews();
+      unsubOfficeProfile();
+      unsubOrgStructure();
+      unsubMediaCenter();
       unsubServices();
       unsubInfo();
       unsubInfoUnitCfgs();
@@ -1220,6 +1280,12 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
         accountTier,
         newsArticles,
         cloudNewsArticles,
+        officeProfile,
+        orgStructureItems,
+        cloudOrgStructureItems,
+        galleryItems,
+        videoItems,
+        cloudMediaCenterItems,
         serviceUnits,
         cloudServiceUnitConfigs,
         infoUnits,

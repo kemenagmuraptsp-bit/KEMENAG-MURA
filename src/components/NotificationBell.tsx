@@ -395,17 +395,19 @@ export function HeaderAccountControls({
             </div>
 
             <div className="p-1.5 space-y-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  setAccountOpen(false);
-                  onNavigateToHistory();
-                }}
-                className="w-full text-left px-3 py-2 rounded-lg font-semibold text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-slate-800 flex items-center gap-2"
-              >
-                <FileClock className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-                <span>Riwayat Layanan &amp; Berkas</span>
-              </button>
+              {!(!isAdmin && isAdminBerita && !isOperatorPtsp && !isOperatorSeksi && !isPimpinan) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAccountOpen(false);
+                    onNavigateToHistory();
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-lg font-semibold text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-slate-800 flex items-center gap-2"
+                >
+                  <FileClock className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                  <span>Riwayat Layanan &amp; Berkas</span>
+                </button>
+              )}
 
               {isAdmin && (
                 <button

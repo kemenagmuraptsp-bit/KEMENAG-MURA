@@ -174,6 +174,17 @@ export function OfficialTteDocumentModal({
             )}
             {mode === 'tte' && docData.isEndorsed && (
               <>
+                {canEndorseNow && onEndorseNow && (
+                  <button
+                    type="button"
+                    disabled={endorsingNow}
+                    onClick={() => void onEndorseNow()}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-teal-600 text-teal-800 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/50 disabled:opacity-60 text-xs font-bold whitespace-nowrap shrink-0"
+                  >
+                    <BadgeCheck className="w-3.5 h-3.5" />
+                    <span>{endorsingNow ? 'Menyinkronkan...' : 'Sinkronkan TTE & QR'}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleCopyVerifyLink}

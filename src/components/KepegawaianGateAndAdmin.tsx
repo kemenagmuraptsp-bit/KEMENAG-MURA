@@ -27,6 +27,7 @@ import {
   Send,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Square,
   Ticket,
   Trash2,
@@ -51,9 +52,10 @@ import { TicketAttachmentPreviewModal } from '@/src/components/RequirementUpload
 import { OfficialTteDocumentModal } from '@/src/components/OfficialTteDocumentModal';
 import { isSafeAttachmentDataUrl, sanitizeDownloadFileName } from '@/src/utils/security';
 import { InformasiManagerPanel } from '@/src/components/InformasiManagerPanel';
-import { NewsManagerPanel } from '@/src/components/NewsManagerPanel';
+import { AdminBeritaWorkspace } from '@/src/components/AdminBeritaWorkspace';
 import { GuestbookConsolePanel } from '@/src/components/GuestbookConsolePanel';
 import { DatabaseBackupPanel } from '@/src/components/DatabaseBackupPanel';
+import { IwiMascotSettingsCard } from '@/src/components/IwiMascotSettingsCard';
 import { ServiceCatalogManagerPanel } from '@/src/components/ServiceCatalogManagerPanel';
 import {
   buildOfficialTteDocument,
@@ -362,7 +364,8 @@ export function AccountAccessBanner({
                     {myVerifiedEmployee?.fullName || user?.displayName}
                   </strong>{' '}
                   ({myVerifiedEmployee?.unitKerja || 'Humas & Publikasi'}). Anda bertugas mengelola
-                  seluruh berita portal dan klasifikasi berita sesuai Satker maupun berita Umum.
+                  berita portal, klasifikasi satker, profil kantor, struktur organisasi, serta Media
+                  Center.
                 </>
               ) : isVerifiedKuaEmployee ? (
                 <>
@@ -533,7 +536,7 @@ export function OperatorTicketConsole() {
     serviceUnits,
   } = useAuthRole();
   const [consoleMode, setConsoleMode] = useState<
-    'monitoring' | 'tickets' | 'bsre' | 'guestbook' | 'informasi'
+    'monitoring' | 'tickets' | 'bsre' | 'guestbook' | 'informasi' | 'mascot'
   >(isPimpinan ? 'monitoring' : 'tickets');
   const [tickets, setTickets] = useState<CloudPtspTicketRecord[]>([]);
   const [monitoringComplaints, setMonitoringComplaints] = useState<CloudPublicComplaintRecord[]>([]);
@@ -708,7 +711,7 @@ export function OperatorTicketConsole() {
   }
 
   if (isAdminBerita && !isOperatorPtsp && !isOperatorSeksi && !isPimpinan) {
-    return <NewsManagerPanel />;
+    return <AdminBeritaWorkspace />;
   }
 
   const openInspectModal = (ticket: CloudPtspTicketRecord) => {
@@ -1202,6 +1205,18 @@ export function OperatorTicketConsole() {
             >
               <BookOpenCheck className="w-3.5 h-3.5" />
               <span className="menu-expand-label">Buku Tamu PTSP</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setConsoleMode('mascot')}
+              className={`menu-expand-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold ${
+                consoleMode === 'mascot'
+                  ? 'bg-teal-700 text-white shadow-xs'
+                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-teal-500'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span className="menu-expand-label">Pengaturan Maskot IWI</span>
             </button>
           </div>
           <span className="text-[11px] font-semibold text-teal-800 dark:text-teal-300">
@@ -1879,6 +1894,10 @@ export function OperatorTicketConsole() {
       ) : (isPimpinan || isOperatorPtsp) && consoleMode === 'guestbook' ? (
         <div className="p-5 sm:p-6">
           <GuestbookConsolePanel readOnly />
+        </div>
+      ) : isOperatorPtsp && !isPimpinan && consoleMode === 'mascot' ? (
+        <div className="p-5 sm:p-6">
+          <IwiMascotSettingsCard />
         </div>
       ) : isOperatorSeksi && consoleMode === 'informasi' ? (
         <div className="p-5 sm:p-6">
@@ -3500,6 +3519,12 @@ export function AdminVerificationPanel() {
       const resolvedDocNumber = ticket.tteDocNumber || generateSuggestedTteDocNumber(ticket);
       const signedAtLabel = ticket.tteSignedAtLabel || getTodayIndonesianDate();
 
+      const existingSignerIsGeneric =
+        !ticket.tteSignerName || ticket.tteSignerName.trim() === 'Pimpinan Kemenag Mura';
+      const finalSignerName = existingSignerIsGeneric ? signerName : ticket.tteSignerName!;
+      const finalSignerTitle = ticket.tteSignerTitle || signerTitle;
+      const finalSignerNip = ticket.tteSignerNip || signerNip;
+
       await updateCloudTicketStatus({
         ticketId: ticket.id,
         status: nextStatus,
@@ -3507,9 +3532,9 @@ export function AdminVerificationPanel() {
         ...(nextStatus === 'TTE Sah (Selesai)'
           ? {
               tteDocNumber: resolvedDocNumber,
-              tteSignerName: ticket.tteSignerName || signerName,
-              tteSignerTitle: ticket.tteSignerTitle || signerTitle,
-              tteSignerNip: ticket.tteSignerNip || signerNip,
+              tteSignerName: finalSignerName,
+              tteSignerTitle: finalSignerTitle,
+              tteSignerNip: finalSignerNip,
               tteSignedAtLabel: signedAtLabel,
             }
           : {}),
@@ -3520,9 +3545,9 @@ export function AdminVerificationPanel() {
           ...ticket,
           status: 'TTE Sah (Selesai)',
           tteDocNumber: resolvedDocNumber,
-          tteSignerName: ticket.tteSignerName || signerName,
-          tteSignerTitle: ticket.tteSignerTitle || signerTitle,
-          tteSignerNip: ticket.tteSignerNip || signerNip,
+          tteSignerName: finalSignerName,
+          tteSignerTitle: finalSignerTitle,
+          tteSignerNip: finalSignerNip,
           tteSignedAtLabel: signedAtLabel,
         };
         const docModel = buildOfficialTteDocument(endorsedTicket, serviceUnits);
@@ -3586,7 +3611,7 @@ export function AdminVerificationPanel() {
             }`}
           >
             <Newspaper className="w-3.5 h-3.5" />
-            <span className="menu-expand-label">Data Berita ({newsArticles.length})</span>
+            <span className="menu-expand-label">Berita, Profil &amp; Media ({newsArticles.length})</span>
           </button>
           <button
             type="button"
@@ -3711,8 +3736,8 @@ export function AdminVerificationPanel() {
           </div>
         )}
 
-        {/* TAB 1: KELOLA DATA BERITA & KLASIFIKASI SATKER */}
-        {activeTab === 'news' && <NewsManagerPanel compactHeader />}
+        {/* TAB 1: KELOLA DATA BERITA, PROFIL, STRUKTUR ORGANISASI & MEDIA CENTER */}
+        {activeTab === 'news' && <AdminBeritaWorkspace compactHeader />}
 
         {/* TAB 1B: KELOLA KATALOG LAYANAN, BERKAS, FORMAT & UKURAN PER SATKER */}
         {activeTab === 'services' && <ServiceCatalogManagerPanel />}
@@ -3733,7 +3758,8 @@ export function AdminVerificationPanel() {
                 <p className="text-[11px] text-slate-600 dark:text-slate-400">
                   Super Admin dapat mendaftarkan akun <strong>Admin Layanan PTSP</strong> (verifikasi
                   &amp; disposisi), <strong>Admin Satker</strong> (proses bidang/seksi tertentu),
-                  atau <strong>Admin Berita</strong> (publikasi berita per Satker &amp; Umum).
+                  atau <strong>Admin Berita</strong> (publikasi berita, profil kantor, struktur
+                  organisasi, dan Media Center).
                 </p>
               </div>
 

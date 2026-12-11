@@ -36,8 +36,6 @@ import {
 } from 'lucide-react';
 import {
   OFFICE_INFO,
-  GALLERY_ITEMS,
-  VIDEO_ITEMS,
   PPID_DOCUMENTS,
   KUA_BRANCHES,
 } from '@/src/data/kemenagData';
@@ -58,6 +56,7 @@ import {
   TicketAttachmentPreviewModal,
 } from '@/src/components/RequirementUploadSection';
 import { OfficialTteDocumentModal } from '@/src/components/OfficialTteDocumentModal';
+import { PublicOrgStructureChart } from '@/src/components/PublicOrgStructureChart';
 import { formatAttachmentBytes } from '@/src/utils/serviceDocumentTemplates';
 import { useAuthRole } from '@/src/context/AuthRoleContext';
 import {
@@ -116,45 +115,85 @@ function PageHeader({
 /* 1. PROFIL VIEW                                                             */
 /* -------------------------------------------------------------------------- */
 export function ProfilView({ onNavigate }: { onNavigate: (v: PageView) => void }) {
-  const { isMasyarakatLogin, serviceUnits } = useAuthRole();
+  const {
+    isMasyarakatLogin,
+    serviceUnits,
+    officeProfile,
+    orgStructureItems,
+    isAdmin,
+    isAdminBerita,
+    requestOpenAdminConsole,
+    requestOpenOperatorConsole,
+  } = useAuthRole();
   const visibleUnits = isMasyarakatLogin
     ? serviceUnits.filter((u) => u.id !== 'kepegawaian')
     : serviceUnits;
 
+  const historyParagraphs = officeProfile.historyText
+    .split(/\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const missionPoints = officeProfile.missionText
+    .split(/\n+/)
+    .map((m) => m.trim())
+    .filter(Boolean);
+  const buildingPhoto = officeProfile.buildingImage.trim() || OFFICE_INFO.officeBuildingImage;
+
+  const handleOpenProfileEditor = () => {
+    if (isAdmin) {
+      requestOpenAdminConsole();
+    } else if (isAdminBerita) {
+      requestOpenOperatorConsole();
+    }
+    onNavigate('layanan');
+  };
+
   return (
     <div className="bg-white">
       <PageHeader
-        kicker="Profil Kelembagaan"
-        title="Kantor Kementerian Agama Kabupaten Murung Raya"
-        description="Mengenal sejarah pengabdian, visi misi pelayanan, struktur organisasi, dan profil kepemimpinan di Bumi Tana Malai Tolung Lingu."
+        kicker={officeProfile.heroKicker}
+        title={officeProfile.heroTitle}
+        description={officeProfile.heroDescription}
       />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-14 space-y-10 sm:space-y-16">
+        {(isAdmin || isAdminBerita) && (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-xs font-semibold text-emerald-900">
+              Mode Pengelola ({isAdmin ? 'Super Admin' : 'Admin Berita'}): Profil kantor dan bagan
+              struktur organisasi di halaman ini dikelola langsung melalui Konsol Admin Berita.
+            </p>
+            <button
+              type="button"
+              onClick={handleOpenProfileEditor}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shrink-0"
+            >
+              <Wrench className="w-3.5 h-3.5" />
+              <span>Kelola Profil &amp; Struktur</span>
+            </button>
+          </div>
+        )}
+
         {/* Sejarah & Kedudukan */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
+        <section
+          id="sejarah-kedudukan"
+          className="scroll-mt-28 sm:scroll-mt-32 grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch"
+        >
           <div className="lg:col-span-7 space-y-4">
             <h2 className="text-2xl font-bold text-slate-900">
-              Kedudukan & Wilayah Kerja
+              {officeProfile.historyTitle}
             </h2>
             <div className="space-y-4 text-sm sm:text-base text-slate-700 leading-relaxed">
-              <p>
-                Kantor Kementerian Agama Kabupaten Murung Raya merupakan instansi vertikal
-                Kementerian Agama Republik Indonesia yang berkedudukan di Puruk Cahu, ibu kota
-                Kabupaten Murung Raya, Provinsi Kalimantan Tengah.
-              </p>
-              <p>
-                Seiring dengan pemekaran Kabupaten Murung Raya, Kankemenag Murung Raya hadir untuk
-                mendekatkan pelayanan kehidupan beragama, penyelenggaraan pendidikan madrasah dan
-                keagamaan, bimbingan masyarakat lintas iman (Islam, Kristen, Katolik, Hindu/Kaharingan),
-                serta pelayanan ibadah haji hingga ke kecamatan terjauh di hulu Sungai Barito.
-              </p>
+              {historyParagraphs.map((paragraph, idx) => (
+                <p key={idx}>{paragraph}</p>
+              ))}
             </div>
             <div className="pt-2 grid grid-cols-2 sm:grid-cols-4 gap-4">
               {[
-                { label: 'Kecamatan Binaan', value: '10' },
-                { label: 'KUA Kecamatan', value: '10' },
+                { label: 'Kecamatan Binaan', value: officeProfile.statsKecamatan },
+                { label: 'KUA Kecamatan', value: officeProfile.statsKua },
                 { label: 'Bidang PTSP', value: String(visibleUnits.length) },
-                { label: 'Tarif Layanan', value: 'Rp 0' },
+                { label: 'Tarif Layanan', value: officeProfile.statsFee },
               ].map((stat) => (
                 <div
                   key={stat.label}
@@ -171,7 +210,7 @@ export function ProfilView({ onNavigate }: { onNavigate: (v: PageView) => void }
 
           <div className="lg:col-span-5 rounded-xl overflow-hidden border border-slate-200">
             <SafeImage
-              src={OFFICE_INFO.officeBuildingImage}
+              src={buildingPhoto}
               alt="Gedung Kantor Kementerian Agama Kabupaten Murung Raya"
               className="w-full h-full object-cover min-h-[260px]"
             />
@@ -179,32 +218,28 @@ export function ProfilView({ onNavigate }: { onNavigate: (v: PageView) => void }
         </section>
 
         {/* Visi & Misi */}
-        <section className="border-t border-slate-200 pt-8 sm:pt-12 grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8">
+        <section
+          id="visi-misi"
+          className="scroll-mt-28 sm:scroll-mt-32 border-t border-slate-200 pt-8 sm:pt-12 grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8"
+        >
           <div className="lg:col-span-5 bg-emerald-950 text-white rounded-xl p-5 sm:p-7 space-y-3">
             <p className="text-xs font-semibold uppercase tracking-widest text-emerald-300">
               Visi Kementerian Agama
             </p>
             <h2 className="text-lg sm:text-xl font-serif-editorial italic leading-relaxed">
-              “Kementerian Agama yang profesional dan andal dalam membangun masyarakat yang saleh,
-              moderat, cerdas, dan unggul untuk mewujudkan Indonesia maju yang berdaulat, mandiri,
-              dan berkepribadian berdasarkan gotong royong.”
+              {officeProfile.visionText}
             </h2>
           </div>
 
           <div className="lg:col-span-7 bg-slate-50 border border-slate-200 rounded-xl p-5 sm:p-7 space-y-4">
             <p className="text-xs font-semibold uppercase tracking-widest text-emerald-700">
-              Misi & Arah Pelayanan Daerah
+              Misi &amp; Arah Pelayanan Daerah
             </p>
             <ul className="space-y-3 text-sm text-slate-700">
-              {[
-                'Meningkatkan kualitas kesalehan umat beragama serta merawat kerukunan dan moderasi beragama di Kabupaten Murung Raya.',
-                'Memperkuat layanan pendidikan madrasah, RA, pondok pesantren, dan guru agama lintas iman yang merata hingga wilayah hulu.',
-                'Menyelenggarakan layanan KUA, zakat, wakaf, dan ibadah haji secara profesional, transparan, dan bebas pungutan liar.',
-                'Mewujudkan tata kelola kepemerintahan yang bersih, akuntabel, dan berbasis digital melalui PTSP serta Zona Integritas.',
-              ].map((misi, idx) => (
+              {missionPoints.map((misi, idx) => (
                 <li key={idx} className="flex items-start gap-3">
                   <span className="font-mono-tabular text-xs font-bold text-emerald-700 mt-0.5">
-                    0{idx + 1}.
+                    {String(idx + 1).padStart(2, '0')}.
                   </span>
                   <span>{misi}</span>
                 </li>
@@ -213,15 +248,18 @@ export function ProfilView({ onNavigate }: { onNavigate: (v: PageView) => void }
           </div>
         </section>
 
-        {/* Profil Pimpinan & Struktur Organisasi */}
-        <section className="border-t border-slate-200 pt-12 space-y-6">
+        {/* Profil Pimpinan & Bagan Struktur Organisasi */}
+        <section
+          id="struktur-organisasi"
+          className="scroll-mt-28 sm:scroll-mt-32 border-t border-slate-200 pt-12 space-y-8"
+        >
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
               <p className="text-xs font-semibold uppercase tracking-widest text-emerald-700">
-                Struktur & Satuan Kerja
+                Struktur Organisasi &amp; Pejabat
               </p>
               <h2 className="text-2xl font-bold text-slate-900 mt-1">
-                Unsur Pimpinan & Unit Kerja Utama
+                Bagan Struktur Organisasi Kankemenag Kab. Murung Raya
               </h2>
             </div>
             <button
@@ -233,29 +271,48 @@ export function ProfilView({ onNavigate }: { onNavigate: (v: PageView) => void }
             </button>
           </div>
 
+          {/* Sorotan Pimpinan Kantor */}
           <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <p className="text-xs font-semibold text-emerald-800 uppercase tracking-wider">
-                Kepala Kantor Kementerian Agama Kab. Murung Raya
+                {officeProfile.leaderTitle}
               </p>
               <h3 className="text-xl font-bold text-slate-900 mt-1">
-                H. Maslan, S.Ag., M.Pd.
+                {officeProfile.leaderName}
               </h3>
-              <p className="text-sm text-slate-600 mt-1">
-                Membina seluruh unit kerja kesekretariatan, seksi teknis, penyelenggara lintas agama,
-                madrasah negeri, serta KUA kecamatan se-Kabupaten Murung Raya.
-              </p>
+              {officeProfile.leaderNip && (
+                <p className="text-xs font-mono-tabular text-emerald-800/80 mt-0.5">
+                  NIP. {officeProfile.leaderNip}
+                </p>
+              )}
+              {officeProfile.leaderSummary && (
+                <p className="text-sm text-slate-600 mt-2 max-w-3xl leading-relaxed">
+                  {officeProfile.leaderSummary}
+                </p>
+              )}
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {visibleUnits.map((u) => (
-              <div key={u.id} className="border border-slate-200 rounded-xl p-4 space-y-1.5 bg-white">
-                <p className="text-xs font-mono-tabular text-emerald-700 font-semibold">{u.code}</p>
-                <h4 className="text-sm font-bold text-slate-900">{u.title}</h4>
-                <p className="text-xs text-slate-600">{u.officer}</p>
-              </div>
-            ))}
+          {/* Bagan Hierarki Struktur Organisasi Resmi dengan Garis Aliran */}
+          <PublicOrgStructureChart
+            items={orgStructureItems}
+            orgChartNote={officeProfile.orgChartNote}
+          />
+
+          {/* Ringkasan Unit Layanan PTSP */}
+          <div className="pt-4 border-t border-slate-100 space-y-3">
+            <h3 className="text-sm font-bold text-slate-900">
+              Unit Layanan Terpadu Satu Pintu (PTSP)
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {visibleUnits.map((u) => (
+                <div key={u.id} className="border border-slate-200 rounded-xl p-4 space-y-1.5 bg-white">
+                  <p className="text-xs font-mono-tabular text-emerald-700 font-semibold">{u.code}</p>
+                  <h4 className="text-sm font-bold text-slate-900">{u.title}</h4>
+                  <p className="text-xs text-slate-600">{u.officer}</p>
+                </div>
+              ))}
+            </div>
           </div>
         </section>
       </div>
@@ -375,8 +432,11 @@ export function LayananView({
     }
   }, [isAdmin, isOperatorPtsp, isOperatorSeksi, isAdminBerita, isPimpinan, operatorConsoleTriggerCount]);
 
+  const isAdminBeritaOnly =
+    !isAdmin && isAdminBerita && !isOperatorPtsp && !isOperatorSeksi && !isPimpinan;
+
   useEffect(() => {
-    if (!user || !isEligibleUser) {
+    if (!user || !isEligibleUser || isAdminBeritaOnly) {
       setCloudTickets([]);
       return;
     }
@@ -389,7 +449,7 @@ export function LayananView({
       }
     );
     return () => unsub();
-  }, [user, isEligibleUser, isAdmin, isPimpinan]);
+  }, [user, isEligibleUser, isAdmin, isPimpinan, isAdminBeritaOnly]);
 
   const availableUnits = isMasyarakatLogin
     ? serviceUnits.filter((u) => u.id !== 'kepegawaian')
@@ -517,8 +577,8 @@ export function LayananView({
   return (
     <div className="bg-white dark:bg-slate-950">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-24 sm:pt-32 lg:pt-36 pb-6 sm:pb-8 space-y-5 sm:space-y-6">
-        {/* Mobile Back to Catalog Button (Desktop uses floating right-edge bar) */}
-        {(onBackToKatalog || onBackHome) && (
+        {/* Mobile Back Button (Desktop uses floating right-edge bar) */}
+        {(onBackToKatalog || onBackHome) && !isAdminBeritaOnly && (
           <div className="md:hidden">
             <button
               type="button"
@@ -547,56 +607,57 @@ export function LayananView({
             </div>
           )}
 
-        <div className="space-y-5 sm:space-y-6">
-          {onSelectUnitId && (
-            <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-1.5 sm:p-2 flex flex-nowrap sm:flex-wrap items-center gap-1.5 sm:gap-2 overflow-x-auto shadow-2xs">
-              {availableUnits.map((unit) => {
-                const isSelected = unit.id === activeUnit.id;
-                return (
-                  <button
-                    key={unit.id}
-                    type="button"
-                    onClick={() => onSelectUnitId(unit.id)}
-                    className={`group menu-expand-btn shrink-0 inline-flex items-center gap-2 px-3 sm:px-4 py-2 sm:py-2.5 min-h-[40px] rounded-xl text-xs font-bold whitespace-nowrap ${
-                      isSelected
-                        ? 'bg-gradient-to-r from-emerald-800 to-teal-700 text-white shadow-md shadow-emerald-900/20'
-                        : 'bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-emerald-400 hover:bg-emerald-50/90 dark:hover:bg-slate-800 hover:text-emerald-900 dark:hover:text-emerald-300 hover:shadow-xs'
-                    }`}
-                  >
-                    {unit.id === 'kepegawaian' ? (
-                      <Lock className="w-3.5 h-3.5 shrink-0 transition-transform duration-200 group-hover:scale-110" />
-                    ) : (
-                      <Building2 className="w-3.5 h-3.5 shrink-0 transition-transform duration-200 group-hover:scale-110" />
-                    )}
-                    <span className="menu-expand-label">{unit.title}</span>
-                    <span
-                      className={`font-mono-tabular text-[11px] ${
+        {!isAdminBeritaOnly && (
+          <div className="space-y-5 sm:space-y-6">
+            {onSelectUnitId && (
+              <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-1.5 sm:p-2 flex flex-nowrap sm:flex-wrap items-center gap-1.5 sm:gap-2 overflow-x-auto shadow-2xs">
+                {availableUnits.map((unit) => {
+                  const isSelected = unit.id === activeUnit.id;
+                  return (
+                    <button
+                      key={unit.id}
+                      type="button"
+                      onClick={() => onSelectUnitId(unit.id)}
+                      className={`group menu-expand-btn shrink-0 inline-flex items-center gap-2 px-3 sm:px-4 py-2 sm:py-2.5 min-h-[40px] rounded-xl text-xs font-bold whitespace-nowrap ${
                         isSelected
-                          ? 'text-emerald-200'
-                          : 'text-slate-400 dark:text-slate-500'
+                          ? 'bg-gradient-to-r from-emerald-800 to-teal-700 text-white shadow-md shadow-emerald-900/20'
+                          : 'bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-emerald-400 hover:bg-emerald-50/90 dark:hover:bg-slate-800 hover:text-emerald-900 dark:hover:text-emerald-300 hover:shadow-xs'
                       }`}
                     >
-                      ({unit.subServices.length})
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
+                      {unit.id === 'kepegawaian' ? (
+                        <Lock className="w-3.5 h-3.5 shrink-0 transition-transform duration-200 group-hover:scale-110" />
+                      ) : (
+                        <Building2 className="w-3.5 h-3.5 shrink-0 transition-transform duration-200 group-hover:scale-110" />
+                      )}
+                      <span className="menu-expand-label">{unit.title}</span>
+                      <span
+                        className={`font-mono-tabular text-[11px] ${
+                          isSelected
+                            ? 'text-emerald-200'
+                            : 'text-slate-400 dark:text-slate-500'
+                        }`}
+                      >
+                        ({unit.subServices.length})
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
-          <UnitServicesCatalog
-            unit={activeUnit}
-            highlightedSubId={activeSub.id}
-            onOpenServiceSidebar={onOpenServiceSidebar}
-            onTicketCreated={onTicketCreated}
-          />
+            <UnitServicesCatalog
+              unit={activeUnit}
+              highlightedSubId={activeSub.id}
+              onOpenServiceSidebar={onOpenServiceSidebar}
+              onTicketCreated={onTicketCreated}
+            />
 
-          {/* Ticket Lookup & History (Cloud Account History + Local Guest Tickets) */}
-          {!isSelfServiceInfo && (
-            <div
-              id="riwayat-layanan"
-              className="scroll-mt-24 sm:scroll-mt-28 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-6 bg-slate-50/70 dark:bg-slate-900 space-y-4 sm:space-y-5"
-            >
+            {/* Ticket Lookup & History (Cloud Account History + Local Guest Tickets) */}
+            {!isSelfServiceInfo && (
+              <div
+                id="riwayat-layanan"
+                className="scroll-mt-24 sm:scroll-mt-28 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-6 bg-slate-50/70 dark:bg-slate-900 space-y-4 sm:space-y-5"
+              >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -819,9 +880,10 @@ export function LayananView({
                   )}
                 </div>
               )}
-            </div>
-          )}
-        </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Modal Daftar Berkas Unggahan Pemohon */}
@@ -1220,12 +1282,13 @@ export function BeritaView({ onSelectArticle }: { onSelectArticle: (a: NewsArtic
 /* 4. GALERI VIEW                                                             */
 /* -------------------------------------------------------------------------- */
 export function GaleriView({ onSelectGallery }: { onSelectGallery: (g: GalleryItem) => void }) {
+  const { galleryItems, videoItems } = useAuthRole();
   const [tab, setTab] = useState<'foto' | 'video'>('foto');
 
   return (
     <div className="bg-white">
       <PageHeader
-        kicker="Galeri & Dokumentasi"
+        kicker="Media Center · Galeri & Dokumentasi"
         title="Arsip Foto & Video Resmi"
         description="Dokumentasi visual pelaksanaan tugas, pelayanan masyarakat, kegiatan lintas iman, dan edukasi publik Kankemenag Kabupaten Murung Raya."
       />
@@ -1239,7 +1302,7 @@ export function GaleriView({ onSelectGallery }: { onSelectGallery: (g: GalleryIt
               tab === 'foto' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-emerald-800'
             }`}
           >
-            <span className="menu-expand-label">Dokumentasi Foto ({GALLERY_ITEMS.length})</span>
+            <span className="menu-expand-label">Dokumentasi Foto ({galleryItems.length})</span>
           </button>
           <button
             type="button"
@@ -1248,40 +1311,50 @@ export function GaleriView({ onSelectGallery }: { onSelectGallery: (g: GalleryIt
               tab === 'video' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-emerald-800'
             }`}
           >
-            <span className="menu-expand-label">Kanal Video ({VIDEO_ITEMS.length})</span>
+            <span className="menu-expand-label">Kanal Video ({videoItems.length})</span>
           </button>
         </div>
 
         {tab === 'foto' ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {GALLERY_ITEMS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onSelectGallery(item)}
-                className="group text-left border border-slate-200 hover:border-emerald-600 rounded-xl overflow-hidden transition-colors"
-              >
-                <div className="aspect-[4/3] w-full overflow-hidden">
-                  <SafeImage
-                    src={item.image}
-                    alt={item.title}
-                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
-                  />
-                </div>
-                <div className="p-4 space-y-1.5">
-                  <div className="text-xs text-slate-500 flex items-center justify-between">
-                    <span className="font-semibold text-emerald-800">{item.category}</span>
-                    <span>{item.date}</span>
+          galleryItems.length === 0 ? (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-10 text-center text-sm text-slate-500">
+              Belum ada dokumentasi foto yang ditayangkan pada Media Center.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              {galleryItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onSelectGallery(item)}
+                  className="group text-left border border-slate-200 hover:border-emerald-600 rounded-xl overflow-hidden transition-colors"
+                >
+                  <div className="aspect-[4/3] w-full overflow-hidden">
+                    <SafeImage
+                      src={item.image}
+                      alt={item.title}
+                      className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                    />
                   </div>
-                  <h2 className="text-sm font-bold text-slate-900 leading-snug">{item.title}</h2>
-                  <p className="text-xs text-slate-500">{item.location}</p>
-                </div>
-              </button>
-            ))}
+                  <div className="p-4 space-y-1.5">
+                    <div className="text-xs text-slate-500 flex items-center justify-between">
+                      <span className="font-semibold text-emerald-800">{item.category}</span>
+                      <span>{item.date}</span>
+                    </div>
+                    <h2 className="text-sm font-bold text-slate-900 leading-snug">{item.title}</h2>
+                    <p className="text-xs text-slate-500">{item.location}</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )
+        ) : videoItems.length === 0 ? (
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-10 text-center text-sm text-slate-500">
+            Belum ada tayangan video yang ditambahkan pada Media Center.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {VIDEO_ITEMS.map((vid) => (
+            {videoItems.map((vid) => (
               <a
                 key={vid.id}
                 href={vid.youtubeUrl}

@@ -8,9 +8,7 @@ import {
 import { useAuthRole } from '@/src/context/AuthRoleContext';
 import {
   LEADERSHIP_QUOTES,
-  GALLERY_ITEMS,
   INFOGRAFIS_TABS,
-  VIDEO_ITEMS,
   EXTERNAL_APPS,
 } from '@/src/data/kemenagData';
 import {
@@ -68,9 +66,9 @@ export function BerandaView({
   onSelectArticle,
   onSelectGallery,
 }: BerandaViewProps) {
-  const { newsArticles } = useAuthRole();
+  const { newsArticles, galleryItems, videoItems } = useAuthRole();
   const [activeInfografis, setActiveInfografis] = useState<InfografisCategory>('utama');
-  const [activeVideoId, setActiveVideoId] = useState<string>(VIDEO_ITEMS[0].id);
+  const [activeVideoId, setActiveVideoId] = useState<string>('');
 
   const leadArticle = newsArticles[0];
   const secondaryToday = newsArticles.slice(1, 3);
@@ -94,7 +92,7 @@ export function BerandaView({
     INFOGRAFIS_TABS.find((t) => t.id === activeInfografis) || INFOGRAFIS_TABS[0];
 
   const activeVideo =
-    VIDEO_ITEMS.find((v) => v.id === activeVideoId) || VIDEO_ITEMS[0];
+    videoItems.find((v) => v.id === activeVideoId) || videoItems[0] || null;
 
   const handleSignpostAction = (action: QuickSignpostAction) => {
     if (action === 'katalog-ptsp') {
@@ -436,7 +434,7 @@ export function BerandaView({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {GALLERY_ITEMS.map((item) => (
+            {galleryItems.slice(0, 6).map((item) => (
               <button
                 key={item.id}
                 type="button"
@@ -575,107 +573,113 @@ export function BerandaView({
             </p>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-stretch">
-            <div className="lg:col-span-3 bg-slate-950 text-white rounded-3xl overflow-hidden border border-slate-200/80 dark:border-white/12 shadow-sm flex flex-col justify-between">
-              <div className="relative aspect-video w-full overflow-hidden">
-                <SafeImage
-                  src={activeVideo.thumbnail}
-                  alt={activeVideo.title}
-                  className="w-full h-full object-cover opacity-80"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/30 to-transparent" />
-                <a
-                  href={activeVideo.youtubeUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="absolute inset-0 flex items-center justify-center group"
-                  aria-label={`Tonton video ${activeVideo.title}`}
-                >
-                  <span className="w-16 h-16 rounded-full bg-emerald-600 group-hover:bg-emerald-500 text-white flex items-center justify-center shadow-lg transition-transform group-hover:scale-105">
-                    <Play className="w-6 h-6 ml-0.5 fill-current" />
-                  </span>
-                </a>
-              </div>
-              <div className="p-4 sm:p-6 space-y-2">
-                <div className="text-xs text-emerald-300 flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="font-bold">Sedang Diputar</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{activeVideo.category}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono-tabular">{activeVideo.duration}</span>
+          {activeVideo ? (
+            <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-stretch">
+              <div className="lg:col-span-3 bg-slate-950 text-white rounded-3xl overflow-hidden border border-slate-200/80 dark:border-white/12 shadow-sm flex flex-col justify-between">
+                <div className="relative aspect-video w-full overflow-hidden">
+                  <SafeImage
+                    src={activeVideo.thumbnail}
+                    alt={activeVideo.title}
+                    className="w-full h-full object-cover opacity-80"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/30 to-transparent" />
+                  <a
+                    href={activeVideo.youtubeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="absolute inset-0 flex items-center justify-center group"
+                    aria-label={`Tonton video ${activeVideo.title}`}
+                  >
+                    <span className="w-16 h-16 rounded-full bg-emerald-600 group-hover:bg-emerald-500 text-white flex items-center justify-center shadow-lg transition-transform group-hover:scale-105">
+                      <Play className="w-6 h-6 ml-0.5 fill-current" />
+                    </span>
+                  </a>
                 </div>
-                <h3 className="text-lg sm:text-xl font-bold text-white leading-snug">
-                  {activeVideo.title}
-                </h3>
-                <p className="text-sm text-zinc-300">{activeVideo.description}</p>
-              </div>
-            </div>
-
-            <div className="lg:col-span-2 bg-white/95 dark:bg-slate-900/90 backdrop-blur-md border border-slate-200/85 dark:border-white/12 rounded-2xl sm:rounded-3xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
-              <div className="space-y-3">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-white/10">
-                  <h3 className="text-sm font-black text-slate-900 dark:text-white">
-                    Video Lainnya
+                <div className="p-4 sm:p-6 space-y-2">
+                  <div className="text-xs text-emerald-300 flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="font-bold">Sedang Diputar</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{activeVideo.category}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono-tabular">{activeVideo.duration}</span>
+                  </div>
+                  <h3 className="text-lg sm:text-xl font-bold text-white leading-snug">
+                    {activeVideo.title}
                   </h3>
-                  <span className="text-xs text-slate-500 dark:text-zinc-400 font-mono-tabular">
-                    {VIDEO_ITEMS.length} Video
-                  </span>
-                </div>
-                <div className="space-y-2.5">
-                  {VIDEO_ITEMS.map((vid) => {
-                    const selected = vid.id === activeVideo.id;
-                    return (
-                      <button
-                        key={vid.id}
-                        type="button"
-                        onClick={() => setActiveVideoId(vid.id)}
-                        className={`w-full text-left p-2.5 rounded-2xl border flex gap-3 items-center transition-colors ${
-                          selected
-                            ? 'bg-emerald-50/90 dark:bg-emerald-950/60 border-emerald-500'
-                            : 'bg-slate-50/80 dark:bg-zinc-800/70 border-slate-200/80 dark:border-white/10 hover:bg-white dark:hover:bg-zinc-800'
-                        }`}
-                      >
-                        <div className="w-24 aspect-video rounded-xl overflow-hidden shrink-0 bg-slate-200 dark:bg-zinc-800">
-                          <SafeImage
-                            src={vid.thumbnail}
-                            alt={vid.title}
-                            className="w-full h-full object-cover"
-                          />
-                        </div>
-                        <div className="min-w-0 space-y-1">
-                          <p className="text-xs font-bold text-slate-900 dark:text-white line-clamp-2 leading-snug">
-                            {vid.title}
-                          </p>
-                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 font-mono-tabular">
-                            {vid.category} · {vid.duration}
-                          </p>
-                        </div>
-                      </button>
-                    );
-                  })}
+                  <p className="text-sm text-zinc-300">{activeVideo.description}</p>
                 </div>
               </div>
 
-              <div className="pt-4 mt-4 border-t border-slate-100 dark:border-white/10 flex items-center justify-between">
-                <a
-                  href={activeVideo.youtubeUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:underline"
-                >
-                  <span>Tonton di YouTube</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('galeri')}
-                  className="text-xs font-semibold text-slate-600 dark:text-zinc-300 hover:text-emerald-700 dark:hover:text-white"
-                >
-                  Semua Video
-                </button>
+              <div className="lg:col-span-2 bg-white/95 dark:bg-slate-900/90 backdrop-blur-md border border-slate-200/85 dark:border-white/12 rounded-2xl sm:rounded-3xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-white/10">
+                    <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                      Video Lainnya
+                    </h3>
+                    <span className="text-xs text-slate-500 dark:text-zinc-400 font-mono-tabular">
+                      {videoItems.length} Video
+                    </span>
+                  </div>
+                  <div className="space-y-2.5">
+                    {videoItems.map((vid) => {
+                      const selected = vid.id === activeVideo.id;
+                      return (
+                        <button
+                          key={vid.id}
+                          type="button"
+                          onClick={() => setActiveVideoId(vid.id)}
+                          className={`w-full text-left p-2.5 rounded-2xl border flex gap-3 items-center transition-colors ${
+                            selected
+                              ? 'bg-emerald-50/90 dark:bg-emerald-950/60 border-emerald-500'
+                              : 'bg-slate-50/80 dark:bg-zinc-800/70 border-slate-200/80 dark:border-white/10 hover:bg-white dark:hover:bg-zinc-800'
+                          }`}
+                        >
+                          <div className="w-24 aspect-video rounded-xl overflow-hidden shrink-0 bg-slate-200 dark:bg-zinc-800">
+                            <SafeImage
+                              src={vid.thumbnail}
+                              alt={vid.title}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          <div className="min-w-0 space-y-1">
+                            <p className="text-xs font-bold text-slate-900 dark:text-white line-clamp-2 leading-snug">
+                              {vid.title}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-zinc-400 font-mono-tabular">
+                              {vid.category} · {vid.duration}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="pt-4 mt-4 border-t border-slate-100 dark:border-white/10 flex items-center justify-between">
+                  <a
+                    href={activeVideo.youtubeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:underline"
+                  >
+                    <span>Tonton di YouTube</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('galeri')}
+                    className="text-xs font-semibold text-slate-600 dark:text-zinc-300 hover:text-emerald-700 dark:hover:text-white"
+                  >
+                    Semua Video
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
+          ) : (
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-sm text-slate-500">
+              Belum ada tayangan video yang dipublikasikan pada Media Center.
+            </div>
+          )}
         </div>
       </section>
 

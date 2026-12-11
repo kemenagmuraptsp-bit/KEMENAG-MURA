@@ -952,6 +952,7 @@ service cloud.firestore {
           'allowOccasionalGuest',
           'defaultViewAsEnabled',
           'maintenanceNotice',
+          'iwiMascotVariant',
           'updatedBy',
           'updatedAt'
         ])
@@ -960,6 +961,7 @@ service cloud.firestore {
         && data.allowOccasionalGuest is bool
         && data.defaultViewAsEnabled is bool
         && data.maintenanceNotice is string && data.maintenanceNotice.size() <= 300
+        && (!('iwiMascotVariant' in data) || (data.iwiMascotVariant is string && (data.iwiMascotVariant == 'default' || data.iwiMascotVariant == 'hijab')))
         && data.updatedBy is string && data.updatedBy.size() >= 3 && data.updatedBy.size() <= 160
         && data.updatedAt is timestamp;
     }
@@ -1101,6 +1103,175 @@ service cloud.firestore {
         && data.status is string && (data.status == 'valid' || data.status == 'revoked')
         && data.createdBy is string && data.createdBy.size() >= 3 && data.createdBy.size() <= 160
         && data.createdAt is timestamp;
+    }
+
+    function isValidPortalOfficeProfile(data, profileId) {
+      return data.keys().hasAll([
+          'id',
+          'heroKicker',
+          'heroTitle',
+          'heroDescription',
+          'historyTitle',
+          'historyText',
+          'buildingImage',
+          'visionText',
+          'missionText',
+          'statsKecamatan',
+          'statsKua',
+          'statsFee',
+          'leaderTitle',
+          'leaderName',
+          'leaderNip',
+          'leaderSummary',
+          'orgChartNote',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'heroKicker',
+          'heroTitle',
+          'heroDescription',
+          'historyTitle',
+          'historyText',
+          'buildingImage',
+          'visionText',
+          'missionText',
+          'statsKecamatan',
+          'statsKua',
+          'statsFee',
+          'leaderTitle',
+          'leaderName',
+          'leaderNip',
+          'leaderSummary',
+          'orgChartNote',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.id is string && data.id == profileId && profileId == 'officeProfile'
+        && data.heroKicker is string && data.heroKicker.size() >= 2 && data.heroKicker.size() <= 120
+        && data.heroTitle is string && data.heroTitle.size() >= 3 && data.heroTitle.size() <= 180
+        && data.heroDescription is string && data.heroDescription.size() >= 5 && data.heroDescription.size() <= 600
+        && data.historyTitle is string && data.historyTitle.size() >= 3 && data.historyTitle.size() <= 160
+        && data.historyText is string && data.historyText.size() >= 10 && data.historyText.size() <= 4000
+        && data.buildingImage is string && data.buildingImage.size() <= 500
+        && data.visionText is string && data.visionText.size() >= 5 && data.visionText.size() <= 1000
+        && data.missionText is string && data.missionText.size() >= 5 && data.missionText.size() <= 3000
+        && data.statsKecamatan is string && data.statsKecamatan.size() >= 1 && data.statsKecamatan.size() <= 40
+        && data.statsKua is string && data.statsKua.size() >= 1 && data.statsKua.size() <= 40
+        && data.statsFee is string && data.statsFee.size() >= 1 && data.statsFee.size() <= 40
+        && data.leaderTitle is string && data.leaderTitle.size() >= 2 && data.leaderTitle.size() <= 160
+        && data.leaderName is string && data.leaderName.size() >= 2 && data.leaderName.size() <= 120
+        && data.leaderNip is string && data.leaderNip.size() <= 40
+        && data.leaderSummary is string && data.leaderSummary.size() <= 800
+        && data.orgChartNote is string && data.orgChartNote.size() <= 500
+        && data.updatedBy is string && data.updatedBy.size() >= 3 && data.updatedBy.size() <= 160
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrgStructureItem(data, itemId) {
+      return data.keys().hasAll([
+          'id',
+          'positionTitle',
+          'officialName',
+          'nip',
+          'unitName',
+          'level',
+          'parentId',
+          'photoUrl',
+          'duties',
+          'orderIndex',
+          'isDeleted',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'positionTitle',
+          'officialName',
+          'nip',
+          'unitName',
+          'level',
+          'parentId',
+          'photoUrl',
+          'duties',
+          'orderIndex',
+          'isDeleted',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.id is string && data.id == itemId && isValidId(data.id)
+        && data.positionTitle is string && data.positionTitle.size() >= 2 && data.positionTitle.size() <= 160
+        && data.officialName is string && data.officialName.size() >= 2 && data.officialName.size() <= 120
+        && data.nip is string && data.nip.size() <= 40
+        && data.unitName is string && data.unitName.size() >= 2 && data.unitName.size() <= 140
+        && data.level is string && (
+          data.level == 'pimpinan'
+          || data.level == 'eselon_iv'
+          || data.level == 'koordinator'
+          || data.level == 'staf'
+        )
+        && data.parentId is string && data.parentId.size() <= 128
+        && data.photoUrl is string && data.photoUrl.size() <= 260000 && (
+          data.photoUrl == ''
+          || data.photoUrl.matches('^https://.*')
+          || data.photoUrl.matches('^/.*')
+          || data.photoUrl.matches('^assets/.*')
+          || data.photoUrl.matches('^data:(image/jpeg|image/png|image/webp);base64,[A-Za-z0-9+/=]+$')
+        )
+        && data.duties is string && data.duties.size() <= 400
+        && data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 500
+        && data.isDeleted is bool
+        && data.updatedBy is string && data.updatedBy.size() >= 3 && data.updatedBy.size() <= 160
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMediaCenterItem(data, itemId) {
+      return data.keys().hasAll([
+          'id',
+          'mediaType',
+          'title',
+          'category',
+          'date',
+          'location',
+          'imageUrl',
+          'youtubeUrl',
+          'duration',
+          'description',
+          'isDeleted',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'mediaType',
+          'title',
+          'category',
+          'date',
+          'location',
+          'imageUrl',
+          'youtubeUrl',
+          'duration',
+          'description',
+          'isDeleted',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.id is string && data.id == itemId && isValidId(data.id)
+        && data.mediaType is string && (data.mediaType == 'foto' || data.mediaType == 'video')
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 180
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 80
+        && data.date is string && data.date.size() >= 2 && data.date.size() <= 60
+        && data.location is string && data.location.size() <= 140
+        && data.imageUrl is string && data.imageUrl.size() <= 500
+        && data.youtubeUrl is string && data.youtubeUrl.size() <= 500 && (
+          data.youtubeUrl == '' || data.youtubeUrl.matches('^https://.*')
+        )
+        && data.duration is string && data.duration.size() <= 30
+        && data.description is string && data.description.size() <= 600
+        && data.isDeleted is bool
+        && data.updatedBy is string && data.updatedBy.size() >= 3 && data.updatedBy.size() <= 160
+        && data.updatedAt is timestamp;
     }
 
     function isOwnerTicketRevisionAllowed(ticketId) {
@@ -1723,14 +1894,44 @@ service cloud.firestore {
       );
       allow list: if isAdmin();
 
-      allow create, update: if isValidId(settingId)
+      allow create: if isValidId(settingId)
         && (
           (
             settingId == 'portalConfig'
-            && isAdmin()
+            && (isAdmin() || isOperatorPtsp())
             && isValidPortalSystemSetting(incoming(), settingId)
             && incoming().updatedBy == request.auth.token.email
             && incoming().updatedAt == request.time
+          )
+          ||
+          (
+            settingId == 'bsreTteConfig'
+            && isValidBsreTteSetting(incoming(), settingId)
+            && (
+              isAdmin()
+              || (
+                isPimpinan()
+                && incoming().updatedBy == request.auth.token.email
+                && incoming().updatedAt == request.time
+              )
+            )
+          )
+        );
+
+      allow update: if isValidId(settingId)
+        && (
+          (
+            settingId == 'portalConfig'
+            && isValidPortalSystemSetting(incoming(), settingId)
+            && incoming().updatedBy == request.auth.token.email
+            && incoming().updatedAt == request.time
+            && (
+              isAdmin()
+              || (
+                isOperatorPtsp()
+                && incoming().diff(existing()).affectedKeys().hasOnly(['iwiMascotVariant', 'updatedBy', 'updatedAt'])
+              )
+            )
           )
           ||
           (
@@ -1768,6 +1969,57 @@ service cloud.firestore {
         );
 
       allow delete: if isValidId(verificationCode) && isAdmin();
+    }
+
+    match /portalProfiles/{profileId} {
+      allow get, list: if true;
+
+      allow create, update: if isValidId(profileId)
+        && isValidPortalOfficeProfile(incoming(), profileId)
+        && (
+          isAdmin()
+          || (
+            isAdminBerita()
+            && incoming().updatedBy == request.auth.token.email
+            && incoming().updatedAt == request.time
+          )
+        );
+
+      allow delete: if isValidId(profileId) && (isAdmin() || isAdminBerita());
+    }
+
+    match /orgStructureItems/{itemId} {
+      allow get, list: if true;
+
+      allow create, update: if isValidId(itemId)
+        && isValidOrgStructureItem(incoming(), itemId)
+        && (
+          isAdmin()
+          || (
+            isAdminBerita()
+            && incoming().updatedBy == request.auth.token.email
+            && incoming().updatedAt == request.time
+          )
+        );
+
+      allow delete: if isValidId(itemId) && (isAdmin() || isAdminBerita());
+    }
+
+    match /mediaCenterItems/{itemId} {
+      allow get, list: if true;
+
+      allow create, update: if isValidId(itemId)
+        && isValidMediaCenterItem(incoming(), itemId)
+        && (
+          isAdmin()
+          || (
+            isAdminBerita()
+            && incoming().updatedBy == request.auth.token.email
+            && incoming().updatedAt == request.time
+          )
+        );
+
+      allow delete: if isValidId(itemId) && (isAdmin() || isAdminBerita());
     }
   }
 }
