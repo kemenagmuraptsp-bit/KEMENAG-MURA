@@ -80,10 +80,10 @@ type PendingServiceAction =
   | { type: 'select-sub'; unit: ServiceUnit; sub: SubService };
 
 const DEFAULT_SERVICE_LOGIN_PROMPT =
-  'Untuk mengakses layanan PTSP Kementerian Agama Kab. Murung Raya, silakan login terlebih dahulu melalui menu Akun Masyarakat (Google/Email) atau Login Pegawai (NIP).';
+  'Untuk mengakses layanan PTSP Kementerian Agama Kab. Murung Raya, silakan login terlebih dahulu menggunakan Akun Google atau Login Pegawai (NIP).';
 
 const KEPEGAWAIAN_LOGIN_PROMPT =
-  'Menu Layanan Kepegawaian khusus untuk Pegawai Kemenag. Silakan masuk melalui tab Login Pegawai (NIP), atau gunakan Akun Masyarakat untuk layanan publik Bidang A–E.';
+  'Menu Layanan Kepegawaian khusus untuk Pegawai Kemenag. Silakan masuk melalui tab Login Pegawai (NIP), atau gunakan Akun Google untuk layanan publik Bidang A–E.';
 
 function LiveGlobalSearchModal({
   open,
@@ -647,37 +647,51 @@ function AppContent() {
       )}
 
       <main className="flex-1">
-        {isRealSuperAdmin && (portalConfig.defaultViewAsEnabled || isSimulatingRole) && (
-          <div className="pt-14 sm:pt-16 lg:pt-[109px]">
-            <SuperAdminViewAsBar
-              onOpenRoleWorkspace={(target) => handleNavigate(target || 'layanan')}
-            />
-          </div>
-        )}
-        {portalConfig.maintenanceNotice.trim() && (
-          <div
-            className={`${
-              isRealSuperAdmin && (portalConfig.defaultViewAsEnabled || isSimulatingRole)
-                ? ''
-                : 'pt-14 sm:pt-16 lg:pt-[109px]'
-            } bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-800 px-4 py-2 text-center text-xs font-semibold text-amber-900 dark:text-amber-200`}
-          >
-            {portalConfig.maintenanceNotice}
-          </div>
-        )}
-        {activeView === 'beranda' && (
-          <BerandaView
-            lang={lang}
-            ptspStage={ptspStage}
-            onPtspStageChange={setPtspStage}
-            onNavigate={handleNavigate}
-            onSelectService={handleOpenServiceFromBeranda}
-            onSelectSubService={handleSelectServiceItem}
-            onOpenServiceSidebar={handleOpenServiceSidebar}
-            onSelectArticle={setSelectedArticle}
-            onSelectGallery={setSelectedGallery}
-          />
-        )}
+        {(() => {
+          const showViewAsBar =
+            isRealSuperAdmin && (portalConfig.defaultViewAsEnabled || isSimulatingRole);
+          const showMaintenanceBar = Boolean(portalConfig.maintenanceNotice.trim());
+          const hasTopStatusBar = showViewAsBar || showMaintenanceBar;
+          const topSpacerBg =
+            activeView === 'beranda' ? 'bg-[#071226]' : 'bg-white dark:bg-slate-950';
+
+          return (
+            <>
+              {showViewAsBar && (
+                <div className={`pt-[57px] sm:pt-[65px] lg:pt-[109px] ${topSpacerBg}`}>
+                  <SuperAdminViewAsBar
+                    onOpenRoleWorkspace={(target) => handleNavigate(target || 'layanan')}
+                  />
+                </div>
+              )}
+              {showMaintenanceBar && (
+                <div
+                  className={`${
+                    showViewAsBar ? '' : `pt-[57px] sm:pt-[65px] lg:pt-[109px] ${topSpacerBg}`
+                  }`}
+                >
+                  <div className="bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-800 px-4 py-2 text-center text-xs font-semibold text-amber-900 dark:text-amber-200">
+                    {portalConfig.maintenanceNotice}
+                  </div>
+                </div>
+              )}
+              {activeView === 'beranda' && (
+                <BerandaView
+                  lang={lang}
+                  ptspStage={ptspStage}
+                  onPtspStageChange={setPtspStage}
+                  onNavigate={handleNavigate}
+                  onSelectService={handleOpenServiceFromBeranda}
+                  onSelectSubService={handleSelectServiceItem}
+                  onOpenServiceSidebar={handleOpenServiceSidebar}
+                  onSelectArticle={setSelectedArticle}
+                  onSelectGallery={setSelectedGallery}
+                  hasTopStatusBar={hasTopStatusBar}
+                />
+              )}
+            </>
+          );
+        })()}
         {activeView === 'profil' && <ProfilView onNavigate={handleNavigate} />}
         {activeView === 'layanan' && (
           <LayananView

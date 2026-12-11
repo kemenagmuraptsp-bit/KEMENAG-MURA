@@ -14,10 +14,12 @@ import {
   FileCheck2,
   FileSpreadsheet,
   FolderCog,
+  Globe,
   KeyRound,
   Lock,
   LogIn,
   LogOut,
+  Mail,
   Newspaper,
   Paperclip,
   Phone,
@@ -57,11 +59,17 @@ import { GuestbookConsolePanel } from '@/src/components/GuestbookConsolePanel';
 import { DatabaseBackupPanel } from '@/src/components/DatabaseBackupPanel';
 import { IwiMascotSettingsCard } from '@/src/components/IwiMascotSettingsCard';
 import { ServiceCatalogManagerPanel } from '@/src/components/ServiceCatalogManagerPanel';
+import { SmtpEmailSettingsPanel } from '@/src/components/SmtpEmailSettingsPanel';
 import {
   buildOfficialTteDocument,
   formatAttachmentBytes,
   generateSuggestedTteDocNumber,
 } from '@/src/utils/serviceDocumentTemplates';
+import {
+  buildCompletionMailtoHref,
+  notifyPtspCompletionByEmail,
+  resolveTicketRecipientEmail,
+} from '@/src/utils/ptspEmailNotification';
 import {
   DEFAULT_BSRE_TTE_CONFIG,
   approveEmployeeVerification,
@@ -71,6 +79,7 @@ import {
   pimpinanEndorseTteTicket,
   provisionEmployeeAccountByAdmin,
   ptspVerifyAndDispatchTicket,
+  recordTicketEmailDeliveryStatus,
   registerTteVerificationRecord,
   rejectEmployeeVerification,
   sanitizeNipDigits,
@@ -239,8 +248,6 @@ export function AccountAccessBanner({
     isAdminBerita,
     isPimpinan,
     isSimulatingRole,
-    guestVisitor,
-    isOccasionalGuest,
     assignedUnitTitle,
     myVerifiedEmployee,
     isVerifiedEmployee,
@@ -266,7 +273,7 @@ export function AccountAccessBanner({
                 ? 'bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-300'
                 : isVerifiedEmployee
                 ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300'
-                : user || isOccasionalGuest
+                : user
                 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
                 : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
             }`}
@@ -277,7 +284,7 @@ export function AccountAccessBanner({
               <UserCog className="w-5 h-5" />
             ) : isVerifiedEmployee ? (
               <BadgeCheck className="w-5 h-5" />
-            ) : user || isOccasionalGuest ? (
+            ) : user ? (
               <UserCheck className="w-5 h-5" />
             ) : (
               <Users className="w-5 h-5" />
@@ -307,9 +314,7 @@ export function AccountAccessBanner({
                   ? 'Akun NIP Terhubung — Menunggu Verifikasi Super Admin'
                   : user
                   ? 'Akun Google Terhubung (User Public)'
-                  : isOccasionalGuest && guestVisitor
-                  ? `User Public Sesekali · ${guestVisitor.fullName}`
-                  : 'Akses Layanan PTSP (Login Diperlukan)'}
+                  : 'Akses Layanan PTSP (Wajib Login Akun Google)'}
               </span>
               {isSimulatingRole && (
                 <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300">
@@ -396,17 +401,10 @@ export function AccountAccessBanner({
                   ({user.email}). Pengajuan layanan umum (Bidang A–E) dan catatan buku tamu harian
                   tersinkron otomatis.
                 </>
-              ) : isOccasionalGuest && guestVisitor ? (
-                <>
-                  Buku tamu tercatat sebagai <strong>{guestVisitor.fullName}</strong> (
-                  {guestVisitor.purpose}). Anda dapat mengakses katalog serta mengajukan layanan
-                  umum (Bidang A–E) pada sesi ini.
-                </>
               ) : (
                 <>
-                  Silakan masuk menggunakan <strong>Akun Google / Masyarakat</strong> atau isi{' '}
-                  <strong>Buku Tamu Pengunjung Sesekali</strong> untuk layanan publik Bidang A–E,
-                  atau <strong>Login Pegawai (NIP)</strong> untuk mengakses menu{' '}
+                  Setiap pengunjung publik wajib masuk menggunakan <strong>Akun Google</strong> untuk mengakses dan mengajukan layanan Bidang A–E (alamat IP login tercatat untuk keamanan), atau gunakan{' '}
+                  <strong>Login Pegawai (NIP)</strong> untuk mengakses menu{' '}
                   <strong>Kepegawaian</strong>.
                 </>
               )}
@@ -483,7 +481,7 @@ export function AccountAccessBanner({
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-bold transition-colors"
               >
                 <LogIn className="w-3.5 h-3.5" />
-                <span>{isOccasionalGuest ? 'Login Google / Tamu' : 'Login Public / Tamu'}</span>
+                <span>Masuk Akun Google</span>
               </button>
               <button
                 type="button"
@@ -976,17 +974,103 @@ export function OperatorTicketConsole() {
             },
           });
         }
+        let emailSummaryNote = '';
+        const targetEmail = resolveTicketRecipientEmail(endorsedTicket);
+        if (targetEmail) {
+          const mailResult = await notifyPtspCompletionByEmail({
+            recipientEmail: targetEmail,
+            recipientName: endorsedTicket.applicantName,
+            ticketNo: endorsedTicket.ticketNo,
+            serviceTitle: endorsedTicket.serviceTitle,
+            unitTitle: endorsedTicket.dispatchedUnitTitle || endorsedTicket.unitTitle,
+            docNumber: docModel.docNumber,
+            signerName: docModel.signerName,
+            signerTitle: docModel.signerTitle.replace(/\n/g, ' '),
+            signedAtLabel: docModel.signedAtLabel,
+            verificationCode: docModel.verificationCode,
+            adminNote: resolvedNote,
+            accountTier: endorsedTicket.accountTier,
+          });
+          await recordTicketEmailDeliveryStatus({
+            ticketId: endorsedTicket.id,
+            emailNotifiedTo: targetEmail,
+            emailDeliveryStatus: mailResult.sent
+              ? 'sent'
+              : mailResult.configured
+              ? 'failed'
+              : 'pending_smtp',
+            emailNotifiedAtLabel: mailResult.sentAtLabel,
+          }).catch(() => undefined);
+
+          emailSummaryNote = mailResult.sent
+            ? ` Email notifikasi layanan selesai terkirim ke ${targetEmail}.`
+            : ` Tujuan email layanan selesai: ${targetEmail} (${mailResult.message})`;
+        } else {
+          emailSummaryNote =
+            ' Catatan: alamat email aktif pemohon/pegawai belum tercantum pada tiket ini.';
+        }
+
         if (options?.keepPreviewOpen) {
           setPreviewTicket({ ticket: endorsedTicket, mode: 'tte' });
         }
+
+        setFeedback(
+          `Tiket ${ticketToProcess.ticketNo} berhasil disahkan TTE (${resolvedDocNumber}) dan terdaftar aktif pada QR Verifikasi BSrE.${emailSummaryNote}`
+        );
+      } else {
+        setFeedback(`Tiket ${ticketToProcess.ticketNo} dikembalikan untuk revisi berkas.`);
       }
+      setActiveTicket(null);
+    } catch (err) {
+      setErrorMsg(formatTicketActionError(err));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleResendCompletionEmail = async (ticket: CloudPtspTicketRecord) => {
+    const targetEmail = resolveTicketRecipientEmail(ticket);
+    if (!targetEmail) {
+      setErrorMsg(
+        `Tiket ${ticket.ticketNo} tidak memiliki alamat email aktif penerima layanan/pegawai.`
+      );
+      return;
+    }
+    setErrorMsg('');
+    setFeedback('');
+    setBusyAction(`email-${ticket.id}`);
+    try {
+      const docModel = buildOfficialTteDocument(ticket, serviceUnits);
+      const mailResult = await notifyPtspCompletionByEmail({
+        recipientEmail: targetEmail,
+        recipientName: ticket.applicantName,
+        ticketNo: ticket.ticketNo,
+        serviceTitle: ticket.serviceTitle,
+        unitTitle: ticket.dispatchedUnitTitle || ticket.unitTitle,
+        docNumber: ticket.tteDocNumber || docModel.docNumber,
+        signerName: ticket.tteSignerName || docModel.signerName,
+        signerTitle: (ticket.tteSignerTitle || docModel.signerTitle).replace(/\n/g, ' '),
+        signedAtLabel: ticket.tteSignedAtLabel || docModel.signedAtLabel,
+        verificationCode: docModel.verificationCode,
+        adminNote: ticket.adminNote,
+        accountTier: ticket.accountTier,
+      });
+      await recordTicketEmailDeliveryStatus({
+        ticketId: ticket.id,
+        emailNotifiedTo: targetEmail,
+        emailDeliveryStatus: mailResult.sent
+          ? 'sent'
+          : mailResult.configured
+          ? 'failed'
+          : 'pending_smtp',
+        emailNotifiedAtLabel: mailResult.sentAtLabel,
+      }).catch(() => undefined);
 
       setFeedback(
-        nextStatus === 'TTE Sah (Selesai)'
-          ? `Tiket ${ticketToProcess.ticketNo} berhasil disahkan TTE (${resolvedDocNumber}) dan terdaftar aktif pada QR Verifikasi BSrE.`
-          : `Tiket ${ticketToProcess.ticketNo} dikembalikan untuk revisi berkas.`
+        mailResult.sent
+          ? `Email notifikasi layanan selesai untuk ${ticket.ticketNo} berhasil dikirim ke ${targetEmail}.`
+          : `Status pengiriman ke ${targetEmail}: ${mailResult.message}`
       );
-      setActiveTicket(null);
     } catch (err) {
       setErrorMsg(formatTicketActionError(err));
     } finally {
@@ -2059,8 +2143,14 @@ export function OperatorTicketConsole() {
                         ) : null}
                       </p>
                       <p className="text-[11px] font-medium text-blue-600 dark:text-blue-400 truncate mt-0.5">
-                        {t.institution || t.userEmail}
+                        {t.institution || resolveTicketRecipientEmail(t) || t.userEmail}
                       </p>
+                      {resolveTicketRecipientEmail(t) && (
+                        <p className="inline-flex items-center gap-1 text-[11px] text-sky-700 dark:text-sky-300 truncate max-w-full mt-0.5">
+                          <Mail className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{resolveTicketRecipientEmail(t)}</span>
+                        </p>
+                      )}
                       <p className="inline-flex items-center gap-1 text-[11px] text-slate-500 font-mono-tabular mt-0.5">
                         <Phone className="w-3 h-3" />
                         <span>{t.phone}</span>
@@ -2106,6 +2196,21 @@ export function OperatorTicketConsole() {
                             className="p-2 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900 transition-colors"
                           >
                             <FileCheck2 className="w-4 h-4" />
+                          </button>
+                        )}
+                        {hasTteDocument && isPimpinan && resolveTicketRecipientEmail(t) && (
+                          <button
+                            type="button"
+                            disabled={busyAction === `email-${t.id}`}
+                            onClick={() => void handleResendCompletionEmail(t)}
+                            title={
+                              t.emailDeliveryStatus === 'sent'
+                                ? `Kirim Ulang Email ke ${resolveTicketRecipientEmail(t)}`
+                                : `Kirim Notifikasi Layanan Selesai ke ${resolveTicketRecipientEmail(t)}`
+                            }
+                            className="p-2 rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900 disabled:opacity-50 transition-colors"
+                          >
+                            <Mail className="w-4 h-4" />
                           </button>
                         )}
 
@@ -3051,6 +3156,7 @@ export function AdminVerificationPanel() {
     | 'requests'
     | 'employees'
     | 'tickets'
+    | 'email'
     | 'guestbook'
     | 'database'
   >('news');
@@ -3058,6 +3164,7 @@ export function AdminVerificationPanel() {
   const [requests, setRequests] = useState<EmployeeRequestRecord[]>([]);
   const [employees, setEmployees] = useState<VerifiedEmployeeRecord[]>([]);
   const [googleUsers, setGoogleUsers] = useState<UserProfileRecord[]>([]);
+  const [googleUserSearch, setGoogleUserSearch] = useState('');
   const [tickets, setTickets] = useState<CloudPtspTicketRecord[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [statusFeedback, setStatusFeedback] = useState('');
@@ -3580,7 +3687,106 @@ export function AdminVerificationPanel() {
         }
       }
 
-      setStatusFeedback(`Status tiket ${ticket.ticketNo} diperbarui menjadi "${nextStatus}".`);
+      let emailNoticeSuffix = '';
+      if (nextStatus === 'TTE Sah (Selesai)' || nextStatus === 'Selesai') {
+        const completedTicket: CloudPtspTicketRecord = {
+          ...ticket,
+          status: nextStatus,
+          adminNote: ticketNotes[ticket.id] ?? ticket.adminNote ?? '',
+          tteDocNumber: nextStatus === 'TTE Sah (Selesai)' ? resolvedDocNumber : ticket.tteDocNumber,
+          tteSignerName: nextStatus === 'TTE Sah (Selesai)' ? finalSignerName : ticket.tteSignerName,
+          tteSignerTitle: nextStatus === 'TTE Sah (Selesai)' ? finalSignerTitle : ticket.tteSignerTitle,
+          tteSignerNip: nextStatus === 'TTE Sah (Selesai)' ? finalSignerNip : ticket.tteSignerNip,
+          tteSignedAtLabel: nextStatus === 'TTE Sah (Selesai)' ? signedAtLabel : ticket.tteSignedAtLabel,
+        };
+        const targetEmail = resolveTicketRecipientEmail(completedTicket);
+        if (targetEmail) {
+          const docModel = buildOfficialTteDocument(completedTicket, serviceUnits);
+          const mailResult = await notifyPtspCompletionByEmail({
+            recipientEmail: targetEmail,
+            recipientName: completedTicket.applicantName,
+            ticketNo: completedTicket.ticketNo,
+            serviceTitle: completedTicket.serviceTitle,
+            unitTitle: completedTicket.dispatchedUnitTitle || completedTicket.unitTitle,
+            docNumber: completedTicket.tteDocNumber || docModel.docNumber,
+            signerName: completedTicket.tteSignerName || docModel.signerName,
+            signerTitle: (completedTicket.tteSignerTitle || docModel.signerTitle).replace(/\n/g, ' '),
+            signedAtLabel: completedTicket.tteSignedAtLabel || docModel.signedAtLabel,
+            verificationCode: docModel.verificationCode,
+            adminNote: completedTicket.adminNote,
+            accountTier: completedTicket.accountTier,
+          });
+          await recordTicketEmailDeliveryStatus({
+            ticketId: completedTicket.id,
+            emailNotifiedTo: targetEmail,
+            emailDeliveryStatus: mailResult.sent
+              ? 'sent'
+              : mailResult.configured
+              ? 'failed'
+              : 'pending_smtp',
+            emailNotifiedAtLabel: mailResult.sentAtLabel,
+          }).catch(() => undefined);
+          emailNoticeSuffix = mailResult.sent
+            ? ` Notifikasi layanan selesai terkirim ke email ${targetEmail}.`
+            : ` Email tujuan: ${targetEmail} (${mailResult.message})`;
+        } else {
+          emailNoticeSuffix =
+            ' Catatan: tiket ini belum memiliki alamat email aktif penerima/pegawai.';
+        }
+      }
+
+      setStatusFeedback(
+        `Status tiket ${ticket.ticketNo} diperbarui menjadi "${nextStatus}".${emailNoticeSuffix}`
+      );
+    } catch (err) {
+      setErrorFeedback(formatTicketActionError(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleAdminResendEmail = async (ticket: CloudPtspTicketRecord) => {
+    const targetEmail = resolveTicketRecipientEmail(ticket);
+    if (!targetEmail) {
+      setErrorFeedback(
+        `Tiket ${ticket.ticketNo} belum memiliki alamat email aktif penerima layanan atau pegawai.`
+      );
+      return;
+    }
+    setBusyId(`mail-${ticket.id}`);
+    setStatusFeedback('');
+    setErrorFeedback('');
+    try {
+      const docModel = buildOfficialTteDocument(ticket, serviceUnits);
+      const mailResult = await notifyPtspCompletionByEmail({
+        recipientEmail: targetEmail,
+        recipientName: ticket.applicantName,
+        ticketNo: ticket.ticketNo,
+        serviceTitle: ticket.serviceTitle,
+        unitTitle: ticket.dispatchedUnitTitle || ticket.unitTitle,
+        docNumber: ticket.tteDocNumber || docModel.docNumber,
+        signerName: ticket.tteSignerName || docModel.signerName,
+        signerTitle: (ticket.tteSignerTitle || docModel.signerTitle).replace(/\n/g, ' '),
+        signedAtLabel: ticket.tteSignedAtLabel || docModel.signedAtLabel,
+        verificationCode: docModel.verificationCode,
+        adminNote: ticketNotes[ticket.id] ?? ticket.adminNote,
+        accountTier: ticket.accountTier,
+      });
+      await recordTicketEmailDeliveryStatus({
+        ticketId: ticket.id,
+        emailNotifiedTo: targetEmail,
+        emailDeliveryStatus: mailResult.sent
+          ? 'sent'
+          : mailResult.configured
+          ? 'failed'
+          : 'pending_smtp',
+        emailNotifiedAtLabel: mailResult.sentAtLabel,
+      }).catch(() => undefined);
+      setStatusFeedback(
+        mailResult.sent
+          ? `Email notifikasi layanan selesai untuk ${ticket.ticketNo} berhasil dikirim ke ${targetEmail}.`
+          : `Pengiriman ke ${targetEmail}: ${mailResult.message}`
+      );
     } catch (err) {
       setErrorFeedback(formatTicketActionError(err));
     } finally {
@@ -3693,6 +3899,18 @@ export function AdminVerificationPanel() {
             }`}
           >
             <span className="menu-expand-label">Antrean Tiket ({tickets.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('email')}
+            className={`menu-expand-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 ${
+              activeTab === 'email'
+                ? 'bg-amber-600 text-white shadow-xs'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-amber-200 dark:border-amber-800 hover:border-amber-500'
+            }`}
+          >
+            <Mail className="w-3.5 h-3.5" />
+            <span className="menu-expand-label">Email &amp; SMTP</span>
           </button>
           <button
             type="button"
@@ -4939,11 +5157,32 @@ export function AdminVerificationPanel() {
               </div>
             </form>
 
-            {/* Tetapkan dari Akun Login Google */}
+            {/* Pemantauan Pengunjung Login Google & Alamat IP + Penetapan Peran */}
             <div className="space-y-3 pt-4 border-t border-slate-200 dark:border-slate-800">
-              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                Tetapkan Pegawai / Operator dari Daftar Akun Login ({googleUsers.length})
-              </h4>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div>
+                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                    <Globe className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                    <span>
+                      Pemantauan Pengunjung Login Google &amp; IP Address ({googleUsers.length})
+                    </span>
+                  </h4>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Setiap pengunjung publik wajib masuk dengan Akun Google; IP login terakhir tercatat untuk pemantauan Super Admin (
+                    {googleUsers.filter((u) => Boolean(u.lastLoginIp)).length} akun memiliki IP tercatat).
+                  </p>
+                </div>
+                <div className="relative w-full sm:w-64 shrink-0">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={googleUserSearch}
+                    onChange={(e) => setGoogleUserSearch(e.target.value)}
+                    placeholder="Cari nama, email, atau IP Address..."
+                    className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                  />
+                </div>
+              </div>
 
               {promoteUser && (
                 <form
@@ -5059,43 +5298,80 @@ export function AdminVerificationPanel() {
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {googleUsers.map((gu) => {
-                  const alreadyActive = verifiedUidSet.has(gu.uid);
-                  return (
-                    <div
-                      key={gu.uid}
-                      className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-bold text-slate-900 dark:text-white truncate">
-                          {gu.displayName}
-                        </p>
-                        <p className="text-slate-500 truncate">{gu.email}</p>
+                {googleUsers
+                  .filter((gu) => {
+                    const q = googleUserSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      gu.displayName.toLowerCase().includes(q) ||
+                      gu.email.toLowerCase().includes(q) ||
+                      (gu.lastLoginIp || '').toLowerCase().includes(q)
+                    );
+                  })
+                  .map((gu) => {
+                    const alreadyActive = verifiedUidSet.has(gu.uid);
+                    const lastLoginText = gu.lastLoginAt
+                      ? gu.lastLoginAt.toDate().toLocaleString('id-ID', {
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })
+                      : null;
+                    return (
+                      <div
+                        key={gu.uid}
+                        className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-start justify-between gap-2 text-xs bg-white dark:bg-slate-950"
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <p className="font-bold text-slate-900 dark:text-white truncate">
+                            {gu.displayName}
+                          </p>
+                          <p className="text-slate-500 truncate">{gu.email}</p>
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono-tabular text-[10px] font-bold ${
+                                gu.lastLoginIp
+                                  ? 'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800'
+                                  : 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'
+                              }`}
+                            >
+                              <Globe className="w-3 h-3" />
+                              <span>IP: {gu.lastLoginIp || 'Belum tercatat'}</span>
+                            </span>
+                            {lastLoginText && (
+                              <span className="inline-flex items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400 font-mono-tabular">
+                                <Clock className="w-3 h-3" />
+                                <span>{lastLoginText}</span>
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        {alreadyActive ? (
+                          <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
+                            Terverifikasi
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPromoteUser(gu);
+                              setPromoteName(gu.displayName);
+                              setPromoteNip('');
+                              setPromoteJabatan('');
+                              setPromoteCategory('kankemenag');
+                              setPromoteUnitKerja('');
+                              setPromoteOpRole('pegawai');
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-bold shrink-0"
+                          >
+                            Tetapkan Peran
+                          </button>
+                        )}
                       </div>
-                      {alreadyActive ? (
-                        <span className="text-[11px] font-bold text-emerald-700 shrink-0">
-                          Terverifikasi
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPromoteUser(gu);
-                            setPromoteName(gu.displayName);
-                            setPromoteNip('');
-                            setPromoteJabatan('');
-                            setPromoteCategory('kankemenag');
-                            setPromoteUnitKerja('');
-                            setPromoteOpRole('pegawai');
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-bold shrink-0"
-                        >
-                          Tetapkan Peran
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
+                    );
+                  })}
               </div>
             </div>
           </div>
@@ -5156,8 +5432,30 @@ export function AdminVerificationPanel() {
                         </p>
                         <p className="text-slate-600 dark:text-slate-400">
                           {t.applicantName} {t.nip ? `(NIP ${t.nip})` : ''} · {t.phone} ·{' '}
-                          {t.userEmail} · {t.unitTitle}
+                          {resolveTicketRecipientEmail(t) || t.userEmail} · {t.unitTitle}
                         </p>
+                        {isTteSah && resolveTicketRecipientEmail(t) && (
+                          <p className="text-[11px] font-semibold text-sky-800 dark:text-sky-300 pt-0.5 flex flex-wrap items-center gap-1.5">
+                            <Mail className="w-3 h-3 shrink-0" />
+                            <span>
+                              {t.emailDeliveryStatus === 'sent'
+                                ? `Email selesai terkirim ke ${t.emailNotifiedTo || resolveTicketRecipientEmail(t)}${t.emailNotifiedAtLabel ? ` (${t.emailNotifiedAtLabel})` : ''}`
+                                : `Tujuan email selesai: ${resolveTicketRecipientEmail(t)}`}
+                            </span>
+                            {t.emailDeliveryStatus !== 'sent' && (
+                              <a
+                                href={buildCompletionMailtoHref({
+                                  recipientEmail: resolveTicketRecipientEmail(t),
+                                  subject: `[PTSP Kemenag Murung Raya] Layanan Selesai - ${t.ticketNo}`,
+                                  textBody: `Yth. ${t.applicantName},\n\nPermohonan layanan PTSP Anda (${t.serviceTitle}, Tiket ${t.ticketNo}) telah SELESAI diproses${t.tteDocNumber ? ` dengan Nomor Dokumen ${t.tteDocNumber}` : ''}.\n\nSilakan masuk ke portal PTSP Kantor Kementerian Agama Kabupaten Murung Raya untuk mengunduh dokumen resmi Anda.`,
+                                })}
+                                className="underline text-emerald-700 dark:text-emerald-400 hover:text-emerald-900"
+                              >
+                                Buka di Aplikasi Email
+                              </a>
+                            )}
+                          </p>
+                        )}
                         {t.tteLeaderNote && (
                           <p className="text-[11px] font-semibold text-purple-800 dark:text-purple-300 pt-0.5">
                             Pengantar Seksi ke Pimpinan: {t.tteLeaderNote}
@@ -5193,6 +5491,23 @@ export function AdminVerificationPanel() {
                           <FileCheck2 className="w-3 h-3" />
                           <span>{isTteSah ? 'Dokumen TTE' : 'Draf TTE'}</span>
                         </button>
+                        {isTteSah && resolveTicketRecipientEmail(t) && (
+                          <button
+                            type="button"
+                            disabled={busyId === `mail-${t.id}`}
+                            onClick={() => void handleAdminResendEmail(t)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 text-[11px] font-bold text-sky-800 dark:text-sky-300 disabled:opacity-50"
+                          >
+                            <Mail className="w-3 h-3" />
+                            <span>
+                              {busyId === `mail-${t.id}`
+                                ? 'Mengirim...'
+                                : t.emailDeliveryStatus === 'sent'
+                                ? 'Kirim Ulang Email'
+                                : 'Kirim Email'}
+                            </span>
+                          </button>
+                        )}
                         <span
                           className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${getTicketStatusBadgeClass(
                             t.status
@@ -5246,6 +5561,9 @@ export function AdminVerificationPanel() {
             )}
           </div>
         )}
+
+        {/* TAB KONFIGURASI EMAIL & SMTP */}
+        {activeTab === 'email' && <SmtpEmailSettingsPanel />}
 
         {/* TAB MENU INFORMASI & EKSPOR/IMPOR EXCEL (6 SEKSI) */}
         {activeTab === 'informasi' && <InformasiManagerPanel />}

@@ -80,9 +80,6 @@ export function DatabaseBackupPanel() {
   const [autoGuestbookEnabled, setAutoGuestbookEnabled] = useState(
     portalConfig.autoGuestbookEnabled
   );
-  const [allowOccasionalGuest, setAllowOccasionalGuest] = useState(
-    portalConfig.allowOccasionalGuest
-  );
   const [defaultViewAsEnabled, setDefaultViewAsEnabled] = useState(
     portalConfig.defaultViewAsEnabled
   );
@@ -94,7 +91,6 @@ export function DatabaseBackupPanel() {
 
   useEffect(() => {
     setAutoGuestbookEnabled(portalConfig.autoGuestbookEnabled);
-    setAllowOccasionalGuest(portalConfig.allowOccasionalGuest);
     setDefaultViewAsEnabled(portalConfig.defaultViewAsEnabled);
     setMaintenanceNotice(portalConfig.maintenanceNotice);
   }, [portalConfig]);
@@ -137,7 +133,7 @@ export function DatabaseBackupPanel() {
       await savePortalSystemConfig({
         adminUser: user,
         autoGuestbookEnabled,
-        allowOccasionalGuest,
+        allowOccasionalGuest: false,
         defaultViewAsEnabled,
         maintenanceNotice,
         iwiMascotVariant: portalConfig.iwiMascotVariant,
@@ -662,24 +658,7 @@ export function DatabaseBackupPanel() {
                 Buku Tamu Otomatis Saat Login
               </p>
               <p className="text-[11px] text-slate-500">
-                Catat otomatis setiap kunjungan User Public Google/Email, Pengunjung Sesekali, dan Pegawai ke koleksi buku tamu.
-              </p>
-            </div>
-          </label>
-
-          <label className="flex items-start gap-2.5 p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 cursor-pointer text-xs">
-            <input
-              type="checkbox"
-              checked={allowOccasionalGuest}
-              onChange={(e) => setAllowOccasionalGuest(e.target.checked)}
-              className="mt-0.5"
-            />
-            <div>
-              <p className="font-bold text-slate-900 dark:text-white">
-                Izinkan Pengunjung Public Sesekali (Buku Tamu Cepat)
-              </p>
-              <p className="text-[11px] text-slate-500">
-                Memungkinkan masyarakat yang hanya sesekali menggunakan layanan mengisi identitas cepat tanpa login permanen.
+                Catat otomatis setiap kunjungan User Public (Akun Google) dan Pegawai beserta alamat IP ke koleksi buku tamu.
               </p>
             </div>
           </label>

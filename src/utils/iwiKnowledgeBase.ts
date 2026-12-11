@@ -76,7 +76,7 @@ export function buildIwiPortalContext(snapshot: IwiPortalSnapshot): string {
     `MOTTO: ${OFFICE_INFO.mottoAcronym} (${OFFICE_INFO.serviceValues.map((v) => v.word).join(', ')})`,
     `ALAMAT: ${OFFICE_INFO.address}`,
     `JAM LAYANAN: ${OFFICE_INFO.hoursWeekday} | ${OFFICE_INFO.hoursFriday}`,
-    `KONTAK: Telp ${OFFICE_INFO.phone}, WhatsApp PTSP ${OFFICE_INFO.whatsapp}, Email ${OFFICE_INFO.email}`,
+    `KONTAK: Telp ${OFFICE_INFO.phone}, Email ${OFFICE_INFO.email} (hasil layanan PTSP selesai dikirim otomatis ke email penerima layanan/pegawai)`,
     `PIMPINAN: ${officeProfile.leaderTitle} — ${officeProfile.leaderName}${officeProfile.leaderNip ? ` (NIP ${officeProfile.leaderNip})` : ''}`,
     `CAKUPAN: ${officeProfile.statsKecamatan} Kecamatan, ${officeProfile.statsKua} KUA, Biaya Layanan ${officeProfile.statsFee}`,
     `UNIT LAYANAN PTSP:\n${unitsSummary}`,
@@ -149,7 +149,7 @@ export function detectIwiActionLinks(
       page: 'profil',
     });
   }
-  if (/kua|alamat|jam|kontak|whatsapp|telepon|lokasi/.test(combined)) {
+  if (/kua|alamat|jam|kontak|telepon|email|lokasi/.test(combined)) {
     pushUnique('page-kontak', {
       label: 'Kontak & Daftar KUA',
       page: 'kontak',
@@ -197,8 +197,8 @@ export function generateLocalIwiReply(
     return `Saya adalah ${IWI_PROFILE.shortName}, kepanjangan dari ${IWI_PROFILE.fullName} — asisten virtual resmi ${OFFICE_INFO.officialName}.\n\nIWI mengenakan busana adat Dayak Kalimantan Tengah dengan hiasan bulu burung Enggang (Tingang) di kepala sebagai wujud kebanggaan budaya Bumi Tana Malai Tolung Lingu serta komitmen pelayanan PRIMA (Profesional, Responsif, Integritas, Modern, Akuntabel).`;
   }
 
-  if (/jam|buka|tutup|alamat|lokasi|dimana|di mana|kontak|telepon|telp|wa|whatsapp|email/.test(q)) {
-    return `Berikut informasi resmi ${OFFICE_INFO.officialName}:\n• Alamat: ${OFFICE_INFO.address}\n• Jam Layanan: ${OFFICE_INFO.hoursWeekday} | ${OFFICE_INFO.hoursFriday}\n• Telepon: ${OFFICE_INFO.phone}\n• WhatsApp PTSP: ${OFFICE_INFO.whatsapp}\n• Email: ${OFFICE_INFO.email}\n\nSeluruh layanan PTSP tidak dipungut biaya (${officeProfile.statsFee}).`;
+  if (/jam|buka|tutup|alamat|lokasi|dimana|di mana|kontak|telepon|telp|email/.test(q)) {
+    return `Berikut informasi resmi ${OFFICE_INFO.officialName}:\n• Alamat: ${OFFICE_INFO.address}\n• Jam Layanan: ${OFFICE_INFO.hoursWeekday} | ${OFFICE_INFO.hoursFriday}\n• Telepon: ${OFFICE_INFO.phone}\n• Email Resmi: ${OFFICE_INFO.email}\n\nNotifikasi & hasil layanan PTSP yang telah selesai otomatis dikirim ke email penerima layanan maupun pegawai. Seluruh layanan PTSP tidak dipungut biaya (${officeProfile.statsFee}).`;
   }
 
   if (/kua|kecamatan/.test(q)) {
@@ -269,5 +269,5 @@ export function generateLocalIwiReply(
     return `Pelayanan Terpadu Satu Pintu (PTSP) ${OFFICE_INFO.officialName} melayani secara daring & tatap muka dengan biaya Rp 0 (Gratis):\n${list}\n\nKlik tombol Katalog Layanan PTSP di bawah untuk memilih layanan dan mengunggah berkas persyaratan.`;
   }
 
-  return `Terima kasih telah menghubungi IWI (${IWI_PROFILE.fullName}). Saat ini IWI dapat membantu menjawab pertanyaan mengenai:\n• Katalog & syarat layanan PTSP (Sekretariat, Bimas Islam, Pendis/Madrasah, Bimas Kristen, Bimas Hindu)\n• Jam layanan, alamat kantor, dan daftar 10 KUA Kecamatan Murung Raya\n• Profil pimpinan & Struktur Organisasi\n• Verifikasi keaslian dokumen TTE & kanal E-Pengaduan\n\nUntuk konsultasi langsung dengan petugas loket, Anda juga dapat menghubungi WhatsApp PTSP ${OFFICE_INFO.whatsapp} atau Telp ${OFFICE_INFO.phone}.`;
+  return `Terima kasih telah menghubungi IWI (${IWI_PROFILE.fullName}). Saat ini IWI dapat membantu menjawab pertanyaan mengenai:\n• Katalog & syarat layanan PTSP (Sekretariat, Bimas Islam, Pendis/Madrasah, Bimas Kristen, Bimas Hindu)\n• Jam layanan, alamat kantor, dan daftar 10 KUA Kecamatan Murung Raya\n• Profil pimpinan & Struktur Organisasi\n• Verifikasi keaslian dokumen TTE & kanal E-Pengaduan\n\nHasil layanan PTSP yang selesai akan otomatis dikirim ke email penerima layanan/pegawai. Untuk konsultasi resmi, silakan hubungi Email ${OFFICE_INFO.email} atau Telp ${OFFICE_INFO.phone}.`;
 }

@@ -25,6 +25,7 @@ import {
 } from '@/src/types';
 import { useAuthRole } from '@/src/context/AuthRoleContext';
 import { createCloudPtspTicket, type TicketAttachmentDraft } from '@/src/firebase';
+import { isValidRealEmail } from '@/src/utils/ptspEmailNotification';
 import { SelfServiceInfoWorkspace } from '@/src/components/SelfServiceInfoWorkspace';
 import { KepegawaianAccessGate } from '@/src/components/KepegawaianGateAndAdmin';
 import { RequirementUploadSection } from '@/src/components/RequirementUploadSection';
@@ -64,8 +65,6 @@ export function UnitServicesCatalog({
     isVerifiedKuaEmployee,
     myVerifiedEmployee,
     accountTier,
-    guestVisitor,
-    isOccasionalGuest,
     loginModalOpen,
     authLoading,
     openLoginModal,
@@ -84,6 +83,7 @@ export function UnitServicesCatalog({
 
   const [applicantName, setApplicantName] = useState('');
   const [phone, setPhone] = useState('');
+  const [recipientEmail, setRecipientEmail] = useState('');
   const [institution, setInstitution] = useState('');
   const [notes, setNotes] = useState('');
   const [attachmentsByReq, setAttachmentsByReq] = useState<
@@ -97,6 +97,7 @@ export function UnitServicesCatalog({
     status: string;
     applicantName: string;
     serviceTitle: string;
+    recipientEmail: string;
     uploadedCount: number;
     savedToCloud: boolean;
   } | null>(null);
@@ -123,18 +124,18 @@ export function UnitServicesCatalog({
       setApplicantName(myVerifiedEmployee.fullName);
     } else if (user?.displayName && !applicantName) {
       setApplicantName(user.displayName);
-    } else if (guestVisitor?.fullName && !applicantName) {
-      setApplicantName(guestVisitor.fullName);
-      if (guestVisitor.originOrUnit && !institution) {
-        setInstitution(guestVisitor.originOrUnit);
+    }
+    if (!recipientEmail) {
+      if (isValidRealEmail(user?.email)) {
+        setRecipientEmail(user!.email!.trim().toLowerCase());
+      } else if (isValidRealEmail(myVerifiedEmployee?.email)) {
+        setRecipientEmail(myVerifiedEmployee!.email.trim().toLowerCase());
       }
     }
-  }, [myVerifiedEmployee?.fullName, user?.displayName, guestVisitor?.fullName, guestVisitor?.originOrUnit]);
+  }, [myVerifiedEmployee?.fullName, myVerifiedEmployee?.email, user?.displayName, user?.email]);
 
   useEffect(() => {
-    const canOccasionalPublic =
-      !user && isOccasionalGuest && unit.id !== 'kepegawaian';
-    if (((user && isEligibleUser) || canOccasionalPublic) && pendingApplySubId) {
+    if (user && isEligibleUser && pendingApplySubId) {
       setSelectedSubId(pendingApplySubId);
       setMobileExpandedId(pendingApplySubId);
       setCreatedTicket(null);
@@ -144,12 +145,11 @@ export function UnitServicesCatalog({
       !loginModalOpen &&
       !authLoading &&
       !isEligibleUser &&
-      !canOccasionalPublic &&
       pendingApplySubId
     ) {
       setPendingApplySubId(null);
     }
-  }, [user, isEligibleUser, isOccasionalGuest, unit.id, pendingApplySubId, loginModalOpen, authLoading]);
+  }, [user, isEligibleUser, pendingApplySubId, loginModalOpen, authLoading]);
 
   const query = filterText.trim().toLowerCase();
   const visibleServices = query
@@ -194,13 +194,12 @@ export function UnitServicesCatalog({
 
     const isRestrictedEmployeeService =
       unit.id === 'kepegawaian' || sub.id === 'bi-tauliyah-wali-hakim';
-    const canSubmitAsGuest = !user && isOccasionalGuest && !isRestrictedEmployeeService;
 
-    if ((!user || !isEligibleUser) && !canSubmitAsGuest) {
+    if (!user || !isEligibleUser) {
       setPendingApplySubId(sub.id);
       openLoginModal(
         isRestrictedEmployeeService ? 'pegawai' : 'google',
-        'Untuk mengajukan permohonan layanan PTSP, silakan login menggunakan Akun Google/Email, Akun Pegawai (NIP), atau isi Buku Tamu Pengunjung Sesekali.'
+        'Untuk mengajukan permohonan layanan PTSP, silakan login menggunakan Akun Google atau Akun Pegawai (NIP).'
       );
       return;
     }
@@ -216,7 +215,14 @@ export function UnitServicesCatalog({
       return;
     }
     if (!applicantName.trim() || phone.trim().length < 8) {
-      setFormError('Mohon lengkapi nama pemohon dan nomor WhatsApp aktif.');
+      setFormError('Mohon lengkapi nama pemohon dan nomor HP aktif.');
+      return;
+    }
+    const cleanRecipientEmail = recipientEmail.trim().toLowerCase();
+    if (!isValidRealEmail(cleanRecipientEmail)) {
+      setFormError(
+        'Mohon masukkan alamat email aktif yang valid (contoh: nama@gmail.com) agar hasil layanan selesai dapat dikirim ke email Anda.'
+      );
       return;
     }
 
@@ -238,37 +244,6 @@ export function UnitServicesCatalog({
       (a, b) => a.requirementIndex - b.requirementIndex
     );
 
-    if (canSubmitAsGuest) {
-      const randSuffix = Math.floor(1000 + Math.random() * 9000);
-      const localTicketNo = `PTSP-TAMU-${new Date().getFullYear()}-${randSuffix}`;
-      const submittedAtLabel = new Date().toLocaleDateString('id-ID', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-      });
-      onTicketCreated({
-        ticketNo: localTicketNo,
-        unitTitle: unit.title,
-        serviceTitle: sub.title,
-        applicantName: applicantName.trim(),
-        phone: phone.trim(),
-        submittedAt: submittedAtLabel,
-        status: 'Diproses Verifikasi',
-      });
-      setCreatedTicket({
-        ticketNo: localTicketNo,
-        status: 'Menunggu Verifikasi (Tamu Sesekali)',
-        applicantName: applicantName.trim(),
-        serviceTitle: sub.title,
-        uploadedCount: attachmentList.length,
-        savedToCloud: false,
-      });
-      setPhone('');
-      setNotes('');
-      setAttachmentsByReq({});
-      return;
-    }
-
     if (!user) return;
 
     const isEmployeeService = isRestrictedEmployeeService;
@@ -284,6 +259,7 @@ export function UnitServicesCatalog({
         serviceTitle: sub.title,
         applicantName: applicantName.trim(),
         phone: phone.trim(),
+        recipientEmail: cleanRecipientEmail,
         institution:
           institution.trim() ||
           (isEmployeeService ? myVerifiedEmployee?.unitKerja : undefined),
@@ -306,6 +282,7 @@ export function UnitServicesCatalog({
         status: cloudTicket.status,
         applicantName: cloudTicket.applicantName,
         serviceTitle: cloudTicket.serviceTitle,
+        recipientEmail: cleanRecipientEmail,
         uploadedCount: attachmentList.length,
         savedToCloud: true,
       });
@@ -467,6 +444,15 @@ export function UnitServicesCatalog({
                   </dd>
                 </div>
               )}
+              {createdTicket.recipientEmail && (
+                <div className="sm:col-span-2">
+                  <dt className="text-slate-500">Email Penerima Hasil Layanan</dt>
+                  <dd className="font-semibold text-sky-800 dark:text-sky-300 mt-0.5">
+                    Notifikasi layanan selesai akan dikirim ke{' '}
+                    <span className="font-mono-tabular">{createdTicket.recipientEmail}</span>.
+                  </dd>
+                </div>
+              )}
             </dl>
 
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
@@ -514,9 +500,7 @@ export function UnitServicesCatalog({
                       : `Tersimpan otomatis ke Akun (${
                           isNipSession ? `NIP ${user.email?.split('@')[0]}` : user.email
                         })`
-                    : isOccasionalGuest && guestVisitor
-                    ? `Mode Pengunjung Sesekali · Buku Tamu tercatat (${guestVisitor.fullName})`
-                    : 'Login akun Masyarakat / Pegawai diperlukan untuk mengirim permohonan'}
+                    : 'Login Akun Google / Pegawai diperlukan untuk mengirim permohonan'}
                 </p>
               </div>
               <button
@@ -531,25 +515,15 @@ export function UnitServicesCatalog({
             {!user && (
               <div className="py-3 px-4 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                 <p className="text-slate-700 dark:text-slate-300">
-                  {isOccasionalGuest ? (
-                    <>
-                      Anda sedang berada di mode <strong>Pengunjung Sesekali (Buku Tamu)</strong>.
-                      Masuk dengan <strong>Akun Google</strong> jika ingin melacak status tiket di
-                      cloud &amp; lonceng notifikasi.
-                    </>
-                  ) : (
-                    <>
-                      Masuk dengan <strong>Akun Google</strong> agar riwayat &amp; notifikasi lonceng
-                      status tiket tersimpan permanen.
-                    </>
-                  )}
+                  Masuk dengan <strong>Akun Google</strong> agar Buku Tamu, riwayat pengajuan, dan
+                  notifikasi lonceng status tiket tersimpan otomatis.
                 </p>
                 <button
                   type="button"
                   onClick={() => openLoginModal('google')}
                   className="px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold whitespace-nowrap shrink-0"
                 >
-                  Login Akun
+                  Login Akun Google
                 </button>
               </div>
             )}
@@ -576,7 +550,7 @@ export function UnitServicesCatalog({
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Nomor WhatsApp Aktif *
+                  Nomor HP Aktif *
                 </label>
                 <input
                   type="tel"
@@ -587,6 +561,23 @@ export function UnitServicesCatalog({
                   className="w-full px-3.5 py-2.5 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 rounded-lg focus:outline-none focus:border-emerald-700"
                 />
               </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Email Aktif Penerima Hasil Layanan *
+              </label>
+              <input
+                type="email"
+                required
+                value={recipientEmail}
+                onChange={(e) => setRecipientEmail(e.target.value)}
+                placeholder="contoh: nama@gmail.com atau nama@kemenag.go.id"
+                className="w-full px-3.5 py-2.5 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 rounded-lg focus:outline-none focus:border-emerald-700"
+              />
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                Pemberitahuan dan tautan dokumen saat layanan selesai akan dikirim langsung ke alamat email ini (berlaku untuk penerima layanan masyarakat maupun pegawai).
+              </p>
             </div>
 
             <div>
@@ -788,13 +779,11 @@ export function UnitServicesCatalog({
                 onClick={() => {
                   const isRestrictedEmployeeService =
                     unit.id === 'kepegawaian' || sub.id === 'bi-tauliyah-wali-hakim';
-                  const canOccasionalPublic =
-                    !user && isOccasionalGuest && !isRestrictedEmployeeService;
-                  if ((!user || !isEligibleUser) && !canOccasionalPublic) {
+                  if (!user || !isEligibleUser) {
                     setPendingApplySubId(sub.id);
                     openLoginModal(
                       isRestrictedEmployeeService ? 'pegawai' : 'google',
-                      'Untuk mengajukan permohonan layanan PTSP, silakan login dengan Akun Masyarakat (Google/Email), Akun Pegawai (NIP), atau isi Buku Tamu Pengunjung Sesekali.'
+                      'Untuk mengajukan permohonan layanan PTSP, silakan login menggunakan Akun Google atau Akun Pegawai (NIP).'
                     );
                     return;
                   }

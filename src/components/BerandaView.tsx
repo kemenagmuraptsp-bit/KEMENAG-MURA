@@ -39,6 +39,7 @@ interface BerandaViewProps {
   onOpenServiceSidebar: () => void;
   onSelectArticle: (article: NewsArticle) => void;
   onSelectGallery: (item: GalleryItem) => void;
+  hasTopStatusBar?: boolean;
 }
 
 const APP_ACCENTS: Record<string, string> = {
@@ -65,6 +66,7 @@ export function BerandaView({
   onOpenServiceSidebar,
   onSelectArticle,
   onSelectGallery,
+  hasTopStatusBar = false,
 }: BerandaViewProps) {
   const { newsArticles, galleryItems, videoItems } = useAuthRole();
   const [activeInfografis, setActiveInfografis] = useState<InfografisCategory>('utama');
@@ -122,6 +124,7 @@ export function BerandaView({
         onSelectSubService={onSelectSubService}
         onOpenServiceSidebar={onOpenServiceSidebar}
         onSelectArticle={onSelectArticle}
+        hasTopStatusBar={hasTopStatusBar}
       />
 
       {/* SECTION 1: Tombol Melayang Akses Cepat Layanan PTSP (Small-Medium) */}

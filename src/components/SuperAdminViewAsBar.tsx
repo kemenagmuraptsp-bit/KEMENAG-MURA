@@ -71,7 +71,7 @@ export function SuperAdminViewAsBar({ onOpenRoleWorkspace }: SuperAdminViewAsBar
           : 'bg-slate-100/90 dark:bg-slate-900/90 border-slate-200 dark:border-slate-800'
       }`}
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex flex-col lg:flex-row lg:items-center justify-between gap-2 text-xs">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-1.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2 text-xs">
         <div className="flex flex-wrap items-center gap-2">
           <span
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-extrabold text-[11px] ${

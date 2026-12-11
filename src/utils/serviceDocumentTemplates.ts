@@ -1352,12 +1352,23 @@ export function buildOfficialTteDocument(
   if (ticket.nip) {
     detailRows.push({ label: 'NIP / Identitas ASN', value: ticket.nip });
   }
+  const resolvedRecipientEmail =
+    ticket.recipientEmail ||
+    (ticket.userEmail && !ticket.userEmail.endsWith('@pegawai.kemenagmura.id')
+      ? ticket.userEmail
+      : '');
   detailRows.push({
     label: 'Instansi / Lembaga / Satker',
-    value: ticket.institution || ticket.userEmail,
+    value: ticket.institution || resolvedRecipientEmail || ticket.userEmail,
   });
+  if (resolvedRecipientEmail) {
+    detailRows.push({
+      label: 'Email Penerima Layanan',
+      value: resolvedRecipientEmail,
+    });
+  }
   detailRows.push({
-    label: 'Nomor Kontak / WhatsApp',
+    label: 'Nomor HP Aktif',
     value: ticket.phone,
   });
   detailRows.push({

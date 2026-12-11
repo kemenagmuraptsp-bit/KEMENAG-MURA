@@ -353,7 +353,6 @@ export function LayananView({
     isNipSession,
     isMasyarakatLogin,
     myVerifiedEmployee,
-    guestVisitor,
     serviceUnits,
     adminConsoleTriggerCount,
     operatorConsoleTriggerCount,
@@ -538,7 +537,7 @@ export function LayananView({
     setRepairError('');
 
     if (repairPhone.trim().length < 6) {
-      setRepairError('Nomor HP / WhatsApp aktif wajib diisi minimal 6 karakter.');
+      setRepairError('Nomor HP aktif wajib diisi minimal 6 karakter.');
       return;
     }
 
@@ -667,9 +666,7 @@ export function LayananView({
                         : isNipSession
                         ? 'Riwayat Tiket Tersimpan di Akun Pegawai Anda'
                         : 'Riwayat Tiket Tersimpan di Akun Google Anda'
-                      : guestVisitor
-                      ? `Riwayat Sesi Tamu PTSP (${guestVisitor.fullName})`
-                      : 'Pelacakan Tiket Pengajuan Biasa (Sesi Perangkat Ini)'}
+                      : 'Pelacakan Tiket Layanan PTSP'}
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     {user
@@ -680,9 +677,7 @@ export function LayananView({
                             ? `NIP ${user.email?.split('@')[0]}`
                             : user.email
                         }. Riwayat permohonan dan pembaruan status petugas tersinkron otomatis.`
-                      : guestVisitor
-                      ? 'Kunjungan Buku Tamu sudah tercatat untuk sesi hari ini. Login Akun Google agar riwayat & notifikasi tiket tersimpan permanen.'
-                      : 'Tiket pengajuan biasa tersimpan di perangkat ini. Login dengan Akun Google atau Pegawai agar riwayat & notifikasi lonceng aktif.'}
+                      : 'Silakan masuk menggunakan Akun Google atau Akun Pegawai (NIP) agar riwayat pengajuan & notifikasi lonceng aktif.'}
                   </p>
                 </div>
                 <input
@@ -766,6 +761,16 @@ export function LayananView({
                               {t.tteDocNumber && (
                                 <p className="text-[11px] font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400 pt-0.5">
                                   Nomor Dokumen TTE: {t.tteDocNumber}
+                                </p>
+                              )}
+                              {isTteReady && (t.emailNotifiedTo || t.recipientEmail || (t.userEmail && !t.userEmail.endsWith('@pegawai.kemenagmura.id'))) && (
+                                <p className="text-[11px] text-sky-800 dark:text-sky-300 pt-0.5 flex items-center gap-1.5">
+                                  <Mail className="w-3 h-3 shrink-0" />
+                                  <span>
+                                    {t.emailDeliveryStatus === 'sent'
+                                      ? `Notifikasi layanan selesai terkirim ke email ${t.emailNotifiedTo || t.recipientEmail || t.userEmail}${t.emailNotifiedAtLabel ? ` (${t.emailNotifiedAtLabel})` : ''}`
+                                      : `Tujuan email layanan selesai: ${t.emailNotifiedTo || t.recipientEmail || t.userEmail}`}
+                                  </span>
                                 </p>
                               )}
                             </div>
@@ -1011,7 +1016,7 @@ export function LayananView({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="block font-bold text-slate-700 dark:text-slate-200">
-                    Nomor HP / WhatsApp Aktif
+                    Nomor HP Aktif
                   </label>
                   <input
                     type="text"
@@ -2707,7 +2712,7 @@ export function PengaduanView({
                       </div>
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                          Email / WhatsApp *
+                          Email / Nomor HP *
                         </label>
                         <input
                           type="text"
@@ -2751,8 +2756,8 @@ export function PengaduanView({
                     Agama RI.
                   </li>
                   <li>
-                    · Pengaduan langsung juga dapat disampaikan melalui WhatsApp PTSP{' '}
-                    {OFFICE_INFO.whatsapp}.
+                    · Pengaduan langsung juga dapat disampaikan melalui Email resmi{' '}
+                    {OFFICE_INFO.email} atau Telepon {OFFICE_INFO.phone}.
                   </li>
                 </ul>
               </div>
@@ -3503,9 +3508,7 @@ export function KontakView() {
               </div>
               <div className="flex items-start gap-3">
                 <Phone className="w-4 h-4 text-emerald-700 mt-1 shrink-0" />
-                <span className="font-mono-tabular">
-                  {OFFICE_INFO.phone} · WA PTSP: {OFFICE_INFO.whatsapp}
-                </span>
+                <span className="font-mono-tabular">{OFFICE_INFO.phone}</span>
               </div>
               <div className="flex items-start gap-3">
                 <Clock className="w-4 h-4 text-emerald-700 mt-1 shrink-0" />

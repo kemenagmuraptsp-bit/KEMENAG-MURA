@@ -238,11 +238,12 @@ service cloud.firestore {
 
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'lastLoginAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'lastLoginAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'lastLoginIp', 'createdAt', 'lastLoginAt'])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
         && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500 && data.photoURL.matches('^https://.*')))
+        && (!('lastLoginIp' in data) || (data.lastLoginIp is string && data.lastLoginIp.size() <= 64 && data.lastLoginIp.matches('^[0-9a-fA-F:., ]*$')))
         && data.createdAt is timestamp
         && data.lastLoginAt is timestamp;
     }
@@ -465,6 +466,7 @@ service cloud.firestore {
           'ticketNo',
           'userId',
           'userEmail',
+          'recipientEmail',
           'accountTier',
           'unitId',
           'unitTitle',
@@ -493,6 +495,9 @@ service cloud.firestore {
           'tteSignerTitle',
           'tteSignerNip',
           'tteSignedAtLabel',
+          'emailNotifiedTo',
+          'emailDeliveryStatus',
+          'emailNotifiedAtLabel',
           'submittedAtLabel',
           'createdAt',
           'updatedAt'
@@ -501,6 +506,7 @@ service cloud.firestore {
         && data.ticketNo is string && data.ticketNo.size() >= 6 && data.ticketNo.size() <= 40 && data.ticketNo.matches('^[a-zA-Z0-9_\\-]+$')
         && data.userId is string && isValidId(data.userId)
         && data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 160
+        && (!('recipientEmail' in data) || (data.recipientEmail is string && data.recipientEmail.size() >= 5 && data.recipientEmail.size() <= 160 && data.recipientEmail.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$')))
         && data.accountTier is string && (data.accountTier == 'masyarakat' || data.accountTier == 'pegawai' || data.accountTier == 'admin')
         && data.unitId is string && data.unitId.size() >= 1 && data.unitId.size() <= 40 && data.unitId.matches('^[a-z0-9\\-]+$')
         && data.unitTitle is string && data.unitTitle.size() >= 2 && data.unitTitle.size() <= 100
@@ -529,6 +535,9 @@ service cloud.firestore {
         && (!('tteSignerTitle' in data) || (data.tteSignerTitle is string && data.tteSignerTitle.size() <= 120))
         && (!('tteSignerNip' in data) || (data.tteSignerNip is string && data.tteSignerNip.size() <= 30))
         && (!('tteSignedAtLabel' in data) || (data.tteSignedAtLabel is string && data.tteSignedAtLabel.size() <= 50))
+        && (!('emailNotifiedTo' in data) || (data.emailNotifiedTo is string && data.emailNotifiedTo.size() >= 5 && data.emailNotifiedTo.size() <= 160 && data.emailNotifiedTo.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$')))
+        && (!('emailDeliveryStatus' in data) || (data.emailDeliveryStatus is string && (data.emailDeliveryStatus == 'sent' || data.emailDeliveryStatus == 'pending_smtp' || data.emailDeliveryStatus == 'failed')))
+        && (!('emailNotifiedAtLabel' in data) || (data.emailNotifiedAtLabel is string && data.emailNotifiedAtLabel.size() <= 60))
         && data.submittedAtLabel is string && data.submittedAtLabel.size() >= 4 && data.submittedAtLabel.size() <= 50
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -885,6 +894,7 @@ service cloud.firestore {
           'purpose',
           'visitedDateKey',
           'visitedAtLabel',
+          'ipAddress',
           'createdAt'
         ])
         && data.id is string && data.id == entryId && isValidId(data.id)
@@ -902,6 +912,7 @@ service cloud.firestore {
         && data.purpose is string && data.purpose.size() >= 2 && data.purpose.size() <= 220
         && data.visitedDateKey is string && data.visitedDateKey.size() >= 8 && data.visitedDateKey.size() <= 20
         && data.visitedAtLabel is string && data.visitedAtLabel.size() >= 4 && data.visitedAtLabel.size() <= 60
+        && (!('ipAddress' in data) || (data.ipAddress is string && data.ipAddress.size() <= 64 && data.ipAddress.matches('^[0-9a-fA-F:., ]*$')))
         && data.createdAt is timestamp;
     }
 
@@ -1029,6 +1040,55 @@ service cloud.firestore {
         && (!('certificateDescription' in data) || (data.certificateDescription is string && data.certificateDescription.size() <= 200))
         && data.certificateValidUntil is string && data.certificateValidUntil.size() <= 40
         && data.connectionStatus is string && (data.connectionStatus == 'untested' || data.connectionStatus == 'ready' || data.connectionStatus == 'error')
+        && data.lastTestedAtLabel is string && data.lastTestedAtLabel.size() <= 60
+        && data.lastTestMessage is string && data.lastTestMessage.size() <= 300
+        && data.updatedBy is string && data.updatedBy.size() >= 3 && data.updatedBy.size() <= 160
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSmtpEmailSetting(data, settingId) {
+      return data.keys().hasAll([
+          'id',
+          'enabled',
+          'host',
+          'port',
+          'secure',
+          'user',
+          'encryptedPass',
+          'fromName',
+          'fromEmail',
+          'lastTestStatus',
+          'lastTestedAtLabel',
+          'lastTestMessage',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'enabled',
+          'host',
+          'port',
+          'secure',
+          'user',
+          'encryptedPass',
+          'fromName',
+          'fromEmail',
+          'lastTestStatus',
+          'lastTestedAtLabel',
+          'lastTestMessage',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.id is string && data.id == 'smtpEmailConfig' && data.id == settingId && isValidId(data.id)
+        && data.enabled is bool
+        && data.host is string && data.host.size() <= 160
+        && data.port is int && data.port >= 1 && data.port <= 65535
+        && data.secure is bool
+        && data.user is string && data.user.size() <= 160
+        && data.encryptedPass is string && data.encryptedPass.size() <= 600 && (data.encryptedPass == '' || data.encryptedPass.matches('^v1:[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$'))
+        && data.fromName is string && data.fromName.size() <= 120
+        && data.fromEmail is string && data.fromEmail.size() <= 160
+        && data.lastTestStatus is string && (data.lastTestStatus == 'untested' || data.lastTestStatus == 'ready' || data.lastTestStatus == 'error')
         && data.lastTestedAtLabel is string && data.lastTestedAtLabel.size() <= 60
         && data.lastTestMessage is string && data.lastTestMessage.size() <= 300
         && data.updatedBy is string && data.updatedBy.size() >= 3 && data.updatedBy.size() <= 160
@@ -1313,7 +1373,7 @@ service cloud.firestore {
             && incoming().email == existing().email
             && incoming().createdAt == existing().createdAt
             && incoming().lastLoginAt == request.time
-            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'lastLoginAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'lastLoginIp', 'lastLoginAt'])
           )
         );
 
@@ -1425,6 +1485,9 @@ service cloud.firestore {
             && !('tteSignerTitle' in incoming())
             && !('tteSignerNip' in incoming())
             && !('tteSignedAtLabel' in incoming())
+            && !('emailNotifiedTo' in incoming())
+            && !('emailDeliveryStatus' in incoming())
+            && !('emailNotifiedAtLabel' in incoming())
             && incoming().createdAt == request.time
             && incoming().updatedAt == request.time
             && (incoming().unitId != 'kepegawaian' || isVerifiedEmployee())
@@ -1495,6 +1558,9 @@ service cloud.firestore {
                   'tteSignerTitle',
                   'tteSignerNip',
                   'tteSignedAtLabel',
+                  'emailNotifiedTo',
+                  'emailDeliveryStatus',
+                  'emailNotifiedAtLabel',
                   'updatedAt'
                 ])
                 && isPimpinan()
@@ -1530,6 +1596,7 @@ service cloud.firestore {
                 && incoming().diff(existing()).affectedKeys().hasOnly([
                   'status',
                   'phone',
+                  'recipientEmail',
                   'institution',
                   'notes',
                   'uploadedDocsCount',
@@ -1854,22 +1921,27 @@ service cloud.firestore {
         && (
           isAdmin()
           || (
-            incoming().createdAt == request.time
-            && (
-              (
-                incoming().visitorType == 'public_tamu'
-                && incoming().userId.matches('^tamu_[a-zA-Z0-9_\\-]+$')
-              )
-              || (
-                isVerifiedUser()
-                && (incoming().visitorType == 'public_google' || incoming().visitorType == 'pegawai')
-                && incoming().userId == request.auth.uid
-              )
-            )
+            isVerifiedUser()
+            && incoming().createdAt == request.time
+            && (incoming().visitorType == 'public_google' || incoming().visitorType == 'pegawai')
+            && incoming().userId == request.auth.uid
           )
         );
 
-      allow update: if isValidId(entryId) && isAdmin() && isValidGuestbookEntry(incoming(), entryId);
+      allow update: if isValidId(entryId)
+        && isValidGuestbookEntry(incoming(), entryId)
+        && (
+          isAdmin()
+          || (
+            isVerifiedUser()
+            && existing().userId == request.auth.uid
+            && incoming().id == existing().id
+            && incoming().userId == existing().userId
+            && incoming().visitorType == existing().visitorType
+            && incoming().createdAt == existing().createdAt
+            && incoming().diff(existing()).affectedKeys().hasOnly(['ipAddress', 'visitedAtLabel'])
+          )
+        );
       allow delete: if isValidId(entryId) && isAdmin();
     }
 
@@ -1891,6 +1963,7 @@ service cloud.firestore {
         settingId == 'portalConfig'
         || isAdmin()
         || (settingId == 'bsreTteConfig' && isPimpinan())
+        || (settingId == 'smtpEmailConfig' && isPimpinan())
       );
       allow list: if isAdmin();
 
@@ -1915,6 +1988,14 @@ service cloud.firestore {
                 && incoming().updatedAt == request.time
               )
             )
+          )
+          ||
+          (
+            settingId == 'smtpEmailConfig'
+            && isAdmin()
+            && isValidSmtpEmailSetting(incoming(), settingId)
+            && incoming().updatedBy == request.auth.token.email
+            && incoming().updatedAt == request.time
           )
         );
 
@@ -1945,6 +2026,14 @@ service cloud.firestore {
                 && incoming().updatedAt == request.time
               )
             )
+          )
+          ||
+          (
+            settingId == 'smtpEmailConfig'
+            && isAdmin()
+            && isValidSmtpEmailSetting(incoming(), settingId)
+            && incoming().updatedBy == request.auth.token.email
+            && incoming().updatedAt == request.time
           )
         );
 

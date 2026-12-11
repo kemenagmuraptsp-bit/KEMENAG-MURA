@@ -736,7 +736,7 @@ const DATA_FLOW_NODES: DataFlowNode[] = [
     actor: 'Pemohon Terautentikasi (Google / NIP)',
     channel: 'Formulir Permohonan Daring PTSP',
     summary:
-      'Pemohon masuk dengan Akun Masyarakat (Google/Email) atau Akun Pegawai (NIP), mengisi identitas permohonan, dan mengunggah file scan PDF/gambar.',
+      'Pemohon masuk dengan Akun Google atau Akun Pegawai (NIP), mengisi identitas permohonan, dan mengunggah file scan PDF/gambar.',
     inputs: [
       'Identitas akun terverifikasi (UID, Nama, Email / NIP)',
       'Lampiran dokumen persyaratan PDF / JPG / PNG (terkompresi rapi <= 560 KB)',
@@ -957,7 +957,7 @@ export function DiagramAlurPtspView({
                 Jalur Pemohon Publik
               </p>
               <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                Akun Masyarakat (Google / Email)
+                Akun Google (Pengunjung Publik)
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                 Mengakses Bidang A–E (Sekretariat, Bimas Islam, Pendidikan Islam, Bimas Hindu, dan Penyelenggara Kristen) serta memantau tiket via notifikasi lonceng.
@@ -1204,7 +1204,7 @@ const GUIDE_STEPS = [
     num: '02',
     icon: UserCheck,
     title: 'Masuk (Login) Sebagai Masyarakat atau Pegawai',
-    desc: 'Untuk keamanan data dan sinkronisasi riwayat tiket, klik Masuk / Login: gunakan Akun Google / Email bagi Masyarakat Umum (Bidang A–E), atau Login Pegawai (NIP) bagi ASN Kemenag dan Kepala KUA.',
+    desc: 'Untuk keamanan data dan sinkronisasi riwayat tiket, klik Masuk / Login: gunakan Akun Google bagi Masyarakat Umum (Bidang A–E), atau Login Pegawai (NIP) bagi ASN Kemenag dan Kepala KUA.',
     tip: 'Notifikasi status permohonan dan pengunduhan dokumen TTE hanya dikirimkan kepada pemilik akun yang login.',
   },
   {
@@ -1314,7 +1314,7 @@ export function PanduanPtspView({
                 },
                 {
                   q: 'Apakah saya harus datang ke kantor di Puruk Cahu untuk mengambil surat?',
-                  a: 'Untuk layanan bertanda tangan elektronik (TTE), dokumen sah dapat langsung diunduh dan dicetak melalui akun Anda. Pengambilan fisik khusus dokumen berstempel basah dilakukan di loket PTSP Kantor Kemenag Murung Raya.',
+                  a: 'Tidak perlu. Saat layanan selesai dan disahkan TTE, pemberitahuan hasil layanan serta tautan dokumen resmi langsung dikirim ke email penerima layanan maupun pegawai yang terdaftar, dan juga dapat diunduh melalui akun Anda. Pengambilan fisik hanya untuk dokumen berstempel basah di loket PTSP Kantor Kemenag Murung Raya.',
                 },
               ].map((faq, idx) => (
                 <div
@@ -1340,7 +1340,7 @@ export function PanduanPtspView({
               Siap Mengajukan Permohonan ke Loket PTSP Digital?
             </h3>
             <p className="text-xs text-emerald-100/85 leading-relaxed">
-              Pilih layanan melalui Katalog Bidang atau masuk dengan akun Anda terlebih dahulu. Bantuan langsung tersedia di {OFFICE_INFO.whatsapp} (WhatsApp) dan {OFFICE_INFO.phone}.
+              Pilih layanan melalui Katalog Bidang atau masuk dengan akun Anda terlebih dahulu. Bantuan resmi tersedia melalui Email {OFFICE_INFO.email} dan Telepon {OFFICE_INFO.phone}.
             </p>
             <div className="flex flex-col gap-2.5 pt-1">
               <button
@@ -1365,7 +1365,7 @@ export function PanduanPtspView({
                   onClick={() => openLoginModal('google')}
                   className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-bold flex items-center justify-between transition-colors"
                 >
-                  <span>Login Akun Masyarakat / Pegawai</span>
+                  <span>Login Akun Google / Pegawai</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               )}

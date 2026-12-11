@@ -95,6 +95,7 @@ interface PtspInteractiveHeroProps {
   onSelectSubService: (unit: ServiceUnit, sub: SubService) => void;
   onOpenServiceSidebar: () => void;
   onSelectArticle?: (article: NewsArticle) => void;
+  hasTopStatusBar?: boolean;
 }
 
 const SERVICE_ICONS: Record<string, typeof Building2> = {
@@ -182,6 +183,7 @@ export function PtspInteractiveHero({
   onSelectService,
   onSelectSubService,
   onSelectArticle,
+  hasTopStatusBar = false,
 }: PtspInteractiveHeroProps) {
   const { isVerifiedEmployee, openLoginModal, user, newsArticles, serviceUnits } = useAuthRole();
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
@@ -207,8 +209,9 @@ export function PtspInteractiveHero({
   const [revealedMiniCount, setRevealedMiniCount] = useState<number>(0);
   const [miniAnimKey, setMiniAnimKey] = useState<number>(0);
 
-  // Coordinate-locked cover-box geometry so 3D door & portico greeting stay pixel-exact
+  // Coordinate-locked responsive geometry so the full office facade, flag, videotrons, and 3D door never clip
   const heroStageRef = useRef<HTMLDivElement | null>(null);
+  const [stageHeight, setStageHeight] = useState<number | null>(null);
   const [coverBox, setCoverBox] = useState<{
     width: number;
     height: number;
@@ -376,25 +379,39 @@ export function PtspInteractiveHero({
     };
   }, []);
 
-  // Synchronize exact cover geometry between zoomed office facade and 3D glass door
+  // Synchronize exact responsive geometry between office facade and all overlays (flag, videotrons, 3D glass door)
+  // rendering one unified edge-to-edge design with zero blur and zero top/bottom clipping across Admin & User views.
   useEffect(() => {
     const el = heroStageRef.current;
     if (!el || (stage !== 'depan' && stage !== 'entering')) return;
 
-    const computeCover = () => {
+    const computeLayout = () => {
       const rect = el.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      // Trim ~2cm (76px) of excess sky above the Dayak roof finial while keeping full height down to y=768
-      // so the complete office building and foreground garden fit immediately above the fold on first load.
-      const TOP_CROP_Y = 76;
-      const BOTTOM_VISIBLE_Y = HERO_FACADE_HEIGHT;
-      const VISIBLE_FACADE_HEIGHT = BOTTOM_VISIBLE_Y - TOP_CROP_Y;
-      const scale = Math.max(rect.width / HERO_FACADE_WIDTH, rect.height / VISIBLE_FACADE_HEIGHT);
+      if (!rect.width) return;
+
+      // Preserve complete roof spire (y~72), Dayak hornbill (y~108), waving flag (y~115),
+      // both videotrons, 3D entrance door, "Klik Pintu Masuk", and granite entrance steps (y~695).
+      const TOP_CROP_Y = 40;
+      const BOTTOM_VISIBLE_Y = 716;
+      const VISIBLE_FACADE_HEIGHT = BOTTOM_VISIBLE_Y - TOP_CROP_Y; // 676
+
+      const targetH =
+        rect.width >= 768
+          ? Math.round(rect.width * (VISIBLE_FACADE_HEIGHT / HERO_FACADE_WIDTH))
+          : Math.round(Math.max(260, Math.min(420, rect.width * 0.64)));
+
+      setStageHeight((prev) => (prev === targetH ? prev : targetH));
+
+      const scale = Math.max(
+        rect.width / HERO_FACADE_WIDTH,
+        targetH / VISIBLE_FACADE_HEIGHT
+      );
       const renderedW = HERO_FACADE_WIDTH * scale;
       const renderedH = HERO_FACADE_HEIGHT * scale;
       const visibleRenderedH = VISIBLE_FACADE_HEIGHT * scale;
-      const verticalSlack = rect.height - visibleRenderedH;
-      const visibleTopOffset = verticalSlack >= 0 ? verticalSlack / 2 : verticalSlack * 0.6;
+      const verticalSlack = targetH - visibleRenderedH;
+      const visibleTopOffset = verticalSlack >= 0 ? verticalSlack / 2 : 0;
+
       setCoverBox({
         width: renderedW,
         height: renderedH,
@@ -403,11 +420,17 @@ export function PtspInteractiveHero({
       });
     };
 
-    computeCover();
-    const ro = new ResizeObserver(computeCover);
+    computeLayout();
+    const rafId = window.requestAnimationFrame(computeLayout);
+    const ro = new ResizeObserver(computeLayout);
     ro.observe(el);
-    return () => ro.disconnect();
-  }, [stage]);
+    window.addEventListener('resize', computeLayout);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      ro.disconnect();
+      window.removeEventListener('resize', computeLayout);
+    };
+  }, [stage, hasTopStatusBar]);
 
   // Replay letter-by-letter "Selamat Datang" gently while viewing the front facade
   useEffect(() => {
@@ -639,10 +662,17 @@ export function PtspInteractiveHero({
       {/* STAGE 1: ZOOMED OFFICE FACADE + REALISTIC 3D GLASS DOOR IN PLACE  */}
       {/* ================================================================= */}
       {isDoorStage && (
-        <div className="pt-[56px] sm:pt-[64px] lg:pt-[100px] bg-gradient-to-b from-[#042d56] via-[#2b82cc] to-[#5db2fa]">
+        <div
+          className={
+            hasTopStatusBar
+              ? 'bg-[#081526]'
+              : 'pt-[57px] sm:pt-[65px] lg:pt-[109px] bg-[#071226]'
+          }
+        >
         <div
           ref={heroStageRef}
-          className="relative min-h-[440px] sm:min-h-[500px] md:min-h-0 md:aspect-[1376/692] md:max-h-[calc(100svh-100px)] w-full overflow-hidden bg-gradient-to-b from-[#45a0f6] via-[#5fb4fa] to-[#081526]"
+          style={stageHeight ? { height: `${stageHeight}px` } : undefined}
+          className="relative min-h-[260px] md:min-h-[360px] w-full overflow-hidden bg-gradient-to-b from-[#3d9ef7] via-[#67befb] to-[#2c4632]"
         >
           {/* Coordinate-Locked Building Facade + Pixel-Aligned Realistic 3D Glass Entrance Door */}
           <div
@@ -1036,7 +1066,11 @@ export function PtspInteractiveHero({
       {/* STAGE 2: RUANG PTSP — RESEPSIONIS, PETUGAS, RUANG TUNGGU & LOKET   */}
       {/* ================================================================= */}
       {stage === 'ruang-ptsp' && (
-        <div className="animate-ptsp-stage-reveal relative z-10 min-h-[90vh] bg-gradient-to-b from-[#172821] via-[#1f2c25] to-[#0f1c17] pt-28 sm:pt-32 lg:pt-36 pb-12 px-3 sm:px-6 lg:px-10">
+        <div
+          className={`animate-ptsp-stage-reveal relative z-10 min-h-[90vh] bg-gradient-to-b from-[#172821] via-[#1f2c25] to-[#0f1c17] pb-12 px-3 sm:px-6 lg:px-10 ${
+            hasTopStatusBar ? 'pt-6 sm:pt-8 lg:pt-10' : 'pt-28 sm:pt-32 lg:pt-36'
+          }`}
+        >
           <div className="max-w-[1440px] mx-auto space-y-6">
             {/* Stage Header */}
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
@@ -1288,6 +1322,8 @@ export function PtspInteractiveHero({
           className={`animate-ptsp-stage-reveal relative z-10 bg-[#0a1c16] overflow-hidden ${
             roomPanActive
               ? 'h-[100vh] min-h-[100vh]'
+              : hasTopStatusBar
+              ? 'min-h-[calc(100vh-150px)] pt-6 sm:pt-8 lg:pt-10 pb-10 px-3 sm:px-6 lg:px-8'
               : 'min-h-[100vh] pt-[104px] sm:pt-[116px] lg:pt-[124px] pb-10 px-3 sm:px-6 lg:px-8'
           }`}
         >

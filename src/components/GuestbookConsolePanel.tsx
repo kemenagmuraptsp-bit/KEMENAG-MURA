@@ -4,6 +4,7 @@ import {
   BookOpenCheck,
   CheckCircle2,
   Download,
+  Globe,
   Search,
   Trash2,
   UserCheck,
@@ -21,8 +22,8 @@ import {
 import { neutralizeSpreadsheetCell } from '@/src/utils/security';
 
 const VISITOR_TYPE_LABELS: Record<GuestbookVisitorType, string> = {
-  public_google: 'Public (Google/Email)',
-  public_tamu: 'Public Sesekali (Tamu)',
+  public_google: 'Public (Akun Google)',
+  public_tamu: 'Public (Arsip)',
   pegawai: 'Pegawai Kemenag',
 };
 
@@ -73,19 +74,16 @@ export function GuestbookConsolePanel({ readOnly = false }: GuestbookConsolePane
 
   const stats = useMemo(() => {
     let googleCount = 0;
-    let tamuCount = 0;
     let pegawaiCount = 0;
     let todayCount = 0;
     entries.forEach((e) => {
-      if (e.visitorType === 'public_google') googleCount += 1;
-      else if (e.visitorType === 'public_tamu') tamuCount += 1;
+      if (e.visitorType === 'public_google' || e.visitorType === 'public_tamu') googleCount += 1;
       else if (e.visitorType === 'pegawai') pegawaiCount += 1;
       if (e.visitedDateKey === todayKey) todayCount += 1;
     });
     return {
       total: entries.length,
       googleCount,
-      tamuCount,
       pegawaiCount,
       todayCount,
     };
@@ -100,11 +98,12 @@ export function GuestbookConsolePanel({ readOnly = false }: GuestbookConsolePane
         e.fullName.toLowerCase().includes(q) ||
         (e.email || '').toLowerCase().includes(q) ||
         (e.nip || '').toLowerCase().includes(q) ||
+        (isAdmin && (e.ipAddress || '').toLowerCase().includes(q)) ||
         e.originOrUnit.toLowerCase().includes(q) ||
         e.purpose.toLowerCase().includes(q)
       );
     });
-  }, [entries, filterType, searchQuery]);
+  }, [entries, filterType, searchQuery, isAdmin]);
 
   const handleExportExcel = async () => {
     if (filteredEntries.length === 0) return;
@@ -118,6 +117,7 @@ export function GuestbookConsolePanel({ readOnly = false }: GuestbookConsolePane
         'Kategori Pengunjung',
         'Nama Lengkap',
         'Email / NIP',
+        ...(isAdmin ? ['Alamat IP'] : []),
         'Asal Instansi / Unit Kerja',
         'No. HP',
         'Keperluan Layanan',
@@ -134,6 +134,7 @@ export function GuestbookConsolePanel({ readOnly = false }: GuestbookConsolePane
         { value: neutralizeSpreadsheetCell(VISITOR_TYPE_LABELS[row.visitorType]) },
         { value: neutralizeSpreadsheetCell(row.fullName) },
         { value: neutralizeSpreadsheetCell(row.nip ? `NIP ${row.nip}` : row.email || '-') },
+        ...(isAdmin ? [{ value: neutralizeSpreadsheetCell(row.ipAddress || '-') }] : []),
         { value: neutralizeSpreadsheetCell(row.originOrUnit) },
         { value: neutralizeSpreadsheetCell(row.phone || '-') },
         { value: neutralizeSpreadsheetCell(row.purpose) },
@@ -175,7 +176,7 @@ export function GuestbookConsolePanel({ readOnly = false }: GuestbookConsolePane
             <span>Buku Tamu Digital Otomatis PTSP</span>
           </p>
           <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-            Tercatat otomatis saat pengunjung Public (Akun Google/Email), Public Sesekali (Isi Cepat), maupun Pegawai masuk ke portal.
+            Tercatat otomatis saat pengunjung Public (Akun Google) maupun Pegawai (NIP) masuk ke portal{isAdmin ? ' beserta Alamat IP pengunjung.' : '.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -215,7 +216,7 @@ export function GuestbookConsolePanel({ readOnly = false }: GuestbookConsolePane
       )}
 
       {/* Stat cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
         <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950">
           <p className="text-[11px] font-semibold text-slate-500">Kunjungan Hari Ini</p>
           <p className="text-xl font-extrabold font-mono-tabular text-slate-900 dark:text-white mt-0.5">
@@ -224,18 +225,10 @@ export function GuestbookConsolePanel({ readOnly = false }: GuestbookConsolePane
         </div>
         <div className="p-3 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/40 dark:bg-emerald-950/20">
           <p className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
-            Public Google / Email
+            Public (Akun Google)
           </p>
           <p className="text-xl font-extrabold font-mono-tabular text-emerald-900 dark:text-emerald-200 mt-0.5">
             {stats.googleCount}
-          </p>
-        </div>
-        <div className="p-3 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/40 dark:bg-amber-950/20">
-          <p className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">
-            Public Sesekali (Tamu)
-          </p>
-          <p className="text-xl font-extrabold font-mono-tabular text-amber-900 dark:text-amber-200 mt-0.5">
-            {stats.tamuCount}
           </p>
         </div>
         <div className="p-3 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/40 dark:bg-indigo-950/20">
@@ -255,7 +248,6 @@ export function GuestbookConsolePanel({ readOnly = false }: GuestbookConsolePane
             [
               { id: 'all', label: `Semua (${stats.total})` },
               { id: 'public_google', label: `Public Google (${stats.googleCount})` },
-              { id: 'public_tamu', label: `Public Sesekali (${stats.tamuCount})` },
               { id: 'pegawai', label: `Pegawai (${stats.pegawaiCount})` },
             ] as const
           ).map((f) => (
@@ -274,13 +266,17 @@ export function GuestbookConsolePanel({ readOnly = false }: GuestbookConsolePane
           ))}
         </div>
 
-        <div className="relative w-full sm:w-64">
+        <div className="relative w-full sm:w-72">
           <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari nama, NIP, instansi, keperluan..."
+            placeholder={
+              isAdmin
+                ? 'Cari nama, email, NIP, IP Address...'
+                : 'Cari nama, NIP, instansi, keperluan...'
+            }
             className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
           />
         </div>
@@ -295,7 +291,7 @@ export function GuestbookConsolePanel({ readOnly = false }: GuestbookConsolePane
               Belum ada catatan buku tamu yang sesuai filter.
             </p>
             <p className="text-[11px] text-slate-500">
-              Data kunjungan akan masuk otomatis saat user Public atau Pegawai login / mengisi buku tamu cepat.
+              Data kunjungan akan masuk otomatis saat pengunjung login dengan Akun Google atau Pegawai (NIP).
             </p>
           </div>
         ) : (
@@ -323,6 +319,18 @@ export function GuestbookConsolePanel({ readOnly = false }: GuestbookConsolePane
                       {row.nip && (
                         <span className="font-mono-tabular text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
                           NIP {row.nip}
+                        </span>
+                      )}
+                      {isAdmin && (
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono-tabular text-[10px] font-bold ${
+                            row.ipAddress
+                              ? 'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800'
+                              : 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'
+                          }`}
+                        >
+                          <Globe className="w-3 h-3" />
+                          <span>IP: {row.ipAddress || 'Tidak terdeteksi'}</span>
                         </span>
                       )}
                     </div>

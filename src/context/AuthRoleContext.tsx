@@ -63,6 +63,7 @@ import {
 import { GALLERY_ITEMS, NEWS_ARTICLES, SERVICE_UNITS, VIDEO_ITEMS } from '@/src/data/kemenagData';
 import { INFORMASI_UNITS, type InformasiUnitConfig } from '@/src/data/informasiData';
 import type { GalleryItem, NewsArticle, ServiceUnit, VideoItem } from '@/src/types';
+import { resolveClientIpAddress } from '@/src/utils/clientIp';
 
 export type SuperAdminViewAsRole =
   | 'super_admin'
@@ -262,16 +263,13 @@ function loadSessionViewAs(): SuperAdminViewAsConfig {
   }
 }
 
-function loadSessionGuestVisitor(): GuestVisitorSession | null {
+function purgeLegacyOccasionalGuest(): null {
   try {
-    const raw = sessionStorage.getItem('kemenag_mura_occasional_guest_v1');
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as GuestVisitorSession;
-    if (parsed && parsed.guestId && parsed.fullName) return parsed;
-    return null;
+    sessionStorage.removeItem('kemenag_mura_occasional_guest_v1');
   } catch {
-    return null;
+    // ignore
   }
+  return null;
 }
 
 export function AuthRoleProvider({ children }: { children: ReactNode }) {
@@ -303,7 +301,7 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
     loadSessionViewAs()
   );
   const [guestVisitor, setGuestVisitor] = useState<GuestVisitorSession | null>(() =>
-    loadSessionGuestVisitor()
+    purgeLegacyOccasionalGuest()
   );
   const [readMap, setReadMap] = useState<Record<string, true>>({});
 
@@ -396,7 +394,7 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
     ? activeViewAsRole === 'public'
     : Boolean(user && hasGoogleProvider && myUserProfile);
 
-  const isOccasionalGuest = Boolean(!user && guestVisitor);
+  const isOccasionalGuest = false;
 
   const accountTier: AccountTier | 'tamu' = !user
     ? 'tamu'
@@ -615,62 +613,75 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
     };
   }, [user, isEligibleUser, isRealSuperAdmin, isAdmin, isOperatorPtsp, isOperatorSeksi, isPimpinan, assignedUnitId]);
 
-  // Automatic daily Guestbook (Buku Tamu) check-in for logged-in Pegawai and Google/Email Public users
+  // Automatic daily Guestbook (Buku Tamu) check-in with IP logging for logged-in Pegawai & Google Public users
   useEffect(() => {
     if (!portalConfig.autoGuestbookEnabled) return;
     if (!user || !isEligibleUser || isRealSuperAdmin) return;
 
+    let cancelled = false;
     const dateKey = getLocalDateKey();
 
-    if (myVerifiedEmployee?.status === 'active') {
-      const storageKey = `kemenag_mura_gb_checked_${user.uid}_pegawai_${dateKey}`;
-      try {
-        if (localStorage.getItem(storageKey)) return;
-      } catch {
-        // ignore storage restrictions
-      }
-      void recordGuestbookEntry({
-        visitorType: 'pegawai',
-        userId: user.uid,
-        fullName: myVerifiedEmployee.fullName || user.displayName || 'Pegawai Kemenag Mura',
-        email: user.email || myVerifiedEmployee.email,
-        nip: myVerifiedEmployee.nip,
-        originOrUnit: myVerifiedEmployee.unitKerja || 'Kankemenag Kab. Murung Raya',
-        purpose: 'Akses Layanan Kepegawaian & Portal PTSP',
-        deterministicDaily: true,
-      }).then(() => {
-        try {
-          localStorage.setItem(storageKey, '1');
-        } catch {
-          // ignore
-        }
-      });
-      return;
-    }
+    void (async () => {
+      const ipAddress = await resolveClientIpAddress();
+      if (cancelled) return;
+      const checkSig = ipAddress || 'noip';
 
-    if (!isNipSession) {
-      const storageKey = `kemenag_mura_gb_checked_${user.uid}_public_${dateKey}`;
-      try {
-        if (localStorage.getItem(storageKey)) return;
-      } catch {
-        // ignore
-      }
-      void recordGuestbookEntry({
-        visitorType: 'public_google',
-        userId: user.uid,
-        fullName: user.displayName || user.email?.split('@')[0] || 'Pengunjung Portal',
-        email: user.email || undefined,
-        originOrUnit: hasGoogleProvider ? 'Masyarakat Umum (Akun Google)' : 'Masyarakat Umum (Akun Email)',
-        purpose: 'Akses Layanan Publik PTSP Digital',
-        deterministicDaily: true,
-      }).then(() => {
+      if (myVerifiedEmployee?.status === 'active') {
+        const storageKey = `kemenag_mura_gb_checked_${user.uid}_pegawai_${dateKey}`;
         try {
-          localStorage.setItem(storageKey, '1');
+          if (localStorage.getItem(storageKey) === checkSig) return;
+        } catch {
+          // ignore storage restrictions
+        }
+        await recordGuestbookEntry({
+          visitorType: 'pegawai',
+          userId: user.uid,
+          fullName: myVerifiedEmployee.fullName || user.displayName || 'Pegawai Kemenag Mura',
+          email: user.email || myVerifiedEmployee.email,
+          nip: myVerifiedEmployee.nip,
+          originOrUnit: myVerifiedEmployee.unitKerja || 'Kankemenag Kab. Murung Raya',
+          purpose: 'Akses Layanan Kepegawaian & Portal PTSP',
+          ipAddress,
+          deterministicDaily: true,
+        });
+        try {
+          localStorage.setItem(storageKey, checkSig);
         } catch {
           // ignore
         }
-      });
-    }
+        return;
+      }
+
+      if (!isNipSession) {
+        const storageKey = `kemenag_mura_gb_checked_${user.uid}_public_${dateKey}`;
+        try {
+          if (localStorage.getItem(storageKey) === checkSig) return;
+        } catch {
+          // ignore
+        }
+        await recordGuestbookEntry({
+          visitorType: 'public_google',
+          userId: user.uid,
+          fullName: user.displayName || user.email?.split('@')[0] || 'Pengunjung Portal',
+          email: user.email || undefined,
+          originOrUnit: hasGoogleProvider
+            ? 'Masyarakat Umum (Akun Google)'
+            : 'Masyarakat Umum (Akun Email)',
+          purpose: 'Akses Layanan Publik PTSP Digital',
+          ipAddress,
+          deterministicDaily: true,
+        });
+        try {
+          localStorage.setItem(storageKey, checkSig);
+        } catch {
+          // ignore
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [
     portalConfig.autoGuestbookEnabled,
     user,
@@ -901,65 +912,10 @@ export function AuthRoleProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const checkInOccasionalGuest = async (params: {
-    fullName: string;
-    originOrUnit: string;
-    phone?: string;
-    purpose: string;
-  }): Promise<GuestVisitorSession> => {
-    setAuthError('');
-    const fullName = params.fullName.trim();
-    const originOrUnit = params.originOrUnit.trim();
-    const purpose = params.purpose.trim();
-    const phone = params.phone?.trim();
-
-    if (fullName.length < 2) {
-      throw new Error('Nama lengkap wajib diisi minimal 2 huruf.');
-    }
-    if (originOrUnit.length < 2) {
-      throw new Error('Asal instansi / alamat wajib diisi.');
-    }
-    if (purpose.length < 2) {
-      throw new Error('Keperluan layanan wajib diisi.');
-    }
-
-    const guestId = `tamu_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-    let visitedAtLabel = new Date().toLocaleDateString('id-ID', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    });
-
-    if (portalConfig.autoGuestbookEnabled) {
-      const saved = await recordGuestbookEntry({
-        visitorType: 'public_tamu',
-        userId: guestId,
-        fullName,
-        originOrUnit,
-        phone,
-        purpose,
-        deterministicDaily: false,
-      });
-      visitedAtLabel = saved.visitedAtLabel;
-    }
-
-    const sessionData: GuestVisitorSession = {
-      guestId,
-      fullName,
-      originOrUnit,
-      phone: phone || undefined,
-      purpose,
-      visitedAtLabel,
-    };
-    setGuestVisitor(sessionData);
-    try {
-      sessionStorage.setItem('kemenag_mura_occasional_guest_v1', JSON.stringify(sessionData));
-    } catch {
-      // ignore
-    }
-    setLoginModalOpen(false);
-    setServiceCatalogRedirectCount((c) => c + 1);
-    return sessionData;
+  const checkInOccasionalGuest = async (): Promise<GuestVisitorSession> => {
+    throw new Error(
+      'Mode pengunjung sesekali telah dinonaktifkan. Setiap pengunjung publik wajib login menggunakan Akun Google.'
+    );
   };
 
   const clearGuestVisitor = () => {

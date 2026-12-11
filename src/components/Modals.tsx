@@ -10,6 +10,7 @@ import {
 import { SafeImage } from '@/src/components/SafeImage';
 import { useAuthRole } from '@/src/context/AuthRoleContext';
 import { createCloudPtspTicket, type TicketAttachmentDraft } from '@/src/firebase';
+import { isValidRealEmail } from '@/src/utils/ptspEmailNotification';
 import { RequirementUploadSection } from '@/src/components/RequirementUploadSection';
 
 interface ServiceModalProps {
@@ -35,13 +36,14 @@ export function ServiceDetailModal({ unit, onClose, onTicketCreated }: ServiceMo
   const [applicantName, setApplicantName] = useState('');
   const [nikOrNip, setNikOrNip] = useState('');
   const [phone, setPhone] = useState('');
+  const [recipientEmail, setRecipientEmail] = useState('');
   const [notes, setNotes] = useState('');
   const [attachmentsByReq, setAttachmentsByReq] = useState<
     Record<number, TicketAttachmentDraft>
   >({});
   const [submitting, setSubmitting] = useState(false);
   const [submittedTicket, setSubmittedTicket] = useState<
-    (PTSPTicket & { savedToCloud?: boolean; uploadedCount?: number }) | null
+    (PTSPTicket & { savedToCloud?: boolean; uploadedCount?: number; recipientEmail?: string }) | null
   >(null);
   const [formError, setFormError] = useState('');
   const [pendingRequest, setPendingRequest] = useState(false);
@@ -52,7 +54,14 @@ export function ServiceDetailModal({ unit, onClose, onTicketCreated }: ServiceMo
     } else if (user?.displayName && !applicantName) {
       setApplicantName(user.displayName);
     }
-  }, [myVerifiedEmployee?.fullName, user?.displayName]);
+    if (!recipientEmail) {
+      if (isValidRealEmail(user?.email)) {
+        setRecipientEmail(user!.email!.trim().toLowerCase());
+      } else if (isValidRealEmail(myVerifiedEmployee?.email)) {
+        setRecipientEmail(myVerifiedEmployee!.email.trim().toLowerCase());
+      }
+    }
+  }, [myVerifiedEmployee?.fullName, myVerifiedEmployee?.email, user?.displayName, user?.email]);
 
   useEffect(() => {
     if (user && isEligibleUser && pendingRequest) {
@@ -78,7 +87,7 @@ export function ServiceDetailModal({ unit, onClose, onTicketCreated }: ServiceMo
         unit.id === 'kepegawaian' || activeSub.id === 'bi-tauliyah-wali-hakim'
           ? 'pegawai'
           : 'google',
-        'Untuk mengajukan permohonan layanan PTSP, silakan login terlebih dahulu menggunakan Akun Masyarakat (Google/Email) atau Akun Pegawai (NIP).'
+        'Untuk mengajukan permohonan layanan PTSP, silakan login terlebih dahulu menggunakan Akun Google atau Akun Pegawai (NIP).'
       );
       return;
     }
@@ -91,7 +100,14 @@ export function ServiceDetailModal({ unit, onClose, onTicketCreated }: ServiceMo
       return;
     }
     if (!applicantName.trim() || !phone.trim() || phone.trim().length < 8) {
-      setFormError('Mohon lengkapi nama pemohon dan nomor WhatsApp aktif.');
+      setFormError('Mohon lengkapi nama pemohon dan nomor HP aktif.');
+      return;
+    }
+    const cleanRecipientEmail = recipientEmail.trim().toLowerCase();
+    if (!isValidRealEmail(cleanRecipientEmail)) {
+      setFormError(
+        'Mohon masukkan alamat email aktif yang valid agar notifikasi layanan selesai dapat dikirim ke email Anda.'
+      );
       return;
     }
 
@@ -127,6 +143,7 @@ export function ServiceDetailModal({ unit, onClose, onTicketCreated }: ServiceMo
         serviceTitle: activeSub.title,
         applicantName: applicantName.trim(),
         phone: phone.trim(),
+        recipientEmail: cleanRecipientEmail,
         institution:
           nikOrNip.trim() ||
           (isEmployeeService ? myVerifiedEmployee?.unitKerja : undefined),
@@ -135,7 +152,11 @@ export function ServiceDetailModal({ unit, onClose, onTicketCreated }: ServiceMo
         totalDocsCount: activeSub.requirements.length,
         attachments: attachmentList,
       });
-      const created: PTSPTicket & { savedToCloud?: boolean; uploadedCount?: number } = {
+      const created: PTSPTicket & {
+        savedToCloud?: boolean;
+        uploadedCount?: number;
+        recipientEmail?: string;
+      } = {
         ticketNo: cloudTicket.ticketNo,
         unitTitle: cloudTicket.unitTitle,
         serviceTitle: cloudTicket.serviceTitle,
@@ -145,6 +166,7 @@ export function ServiceDetailModal({ unit, onClose, onTicketCreated }: ServiceMo
         status: 'Diproses Verifikasi',
         savedToCloud: true,
         uploadedCount: attachmentList.length,
+        recipientEmail: cleanRecipientEmail,
       };
       onTicketCreated(created);
       setSubmittedTicket(created);
@@ -213,7 +235,7 @@ export function ServiceDetailModal({ unit, onClose, onTicketCreated }: ServiceMo
                     unit.id === 'kepegawaian' || activeSub.id === 'bi-tauliyah-wali-hakim'
                       ? 'pegawai'
                       : 'google',
-                    'Untuk mengajukan permohonan layanan PTSP, silakan login terlebih dahulu menggunakan Akun Masyarakat (Google/Email) atau Akun Pegawai (NIP).'
+                    'Untuk mengajukan permohonan layanan PTSP, silakan login terlebih dahulu menggunakan Akun Google atau Akun Pegawai (NIP).'
                   );
                   return;
                 }
@@ -317,7 +339,7 @@ export function ServiceDetailModal({ unit, onClose, onTicketCreated }: ServiceMo
                         unit.id === 'kepegawaian' || activeSub.id === 'bi-tauliyah-wali-hakim'
                           ? 'pegawai'
                           : 'google',
-                        'Untuk mengajukan permohonan layanan PTSP, silakan login terlebih dahulu menggunakan Akun Masyarakat (Google/Email) atau Akun Pegawai (NIP).'
+                        'Untuk mengajukan permohonan layanan PTSP, silakan login terlebih dahulu menggunakan Akun Google atau Akun Pegawai (NIP).'
                       );
                       return;
                     }
@@ -368,6 +390,14 @@ export function ServiceDetailModal({ unit, onClose, onTicketCreated }: ServiceMo
                     <span className="text-xs text-slate-500 block">Berkas Persyaratan Terunggah</span>
                     <span className="font-semibold text-emerald-800">
                       {submittedTicket.uploadedCount ?? 0} berkas dikirim ke Operator PTSP &amp; Seksi.
+                    </span>
+                  </div>
+                )}
+                {submittedTicket.recipientEmail && (
+                  <div className="sm:col-span-2">
+                    <span className="text-xs text-slate-500 block">Email Penerima Hasil Layanan</span>
+                    <span className="font-semibold text-sky-800">
+                      Notifikasi layanan selesai akan dikirim ke {submittedTicket.recipientEmail}.
                     </span>
                   </div>
                 )}
@@ -422,7 +452,7 @@ export function ServiceDetailModal({ unit, onClose, onTicketCreated }: ServiceMo
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Nomor WhatsApp Aktif *
+                    Nomor HP Aktif *
                   </label>
                   <input
                     type="tel"
@@ -433,6 +463,22 @@ export function ServiceDetailModal({ unit, onClose, onTicketCreated }: ServiceMo
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-700"
                   />
                 </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Email Aktif Penerima Hasil Layanan *
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={recipientEmail}
+                  onChange={(e) => setRecipientEmail(e.target.value)}
+                  placeholder="contoh: nama@gmail.com atau nama@kemenag.go.id"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-700"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Hasil layanan yang telah selesai akan dikirim langsung ke alamat email ini (untuk masyarakat maupun pegawai).
+                </p>
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">

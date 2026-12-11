@@ -34,7 +34,6 @@ export const OFFICE_INFO = {
   email: 'murungraya@kemenag.go.id',
   ptspEmail: 'murungraya@kemenag.go.id',
   phone: '(0528) 31420',
-  whatsapp: '0811-5209-411',
   hoursWeekday: 'Senin – Kamis: 07:30 – 16:00 WIB',
   hoursFriday: "Jum'at: 07:30 – 16:30 WIB",
   heroImage: heroBuildingImg,

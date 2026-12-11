@@ -55,6 +55,7 @@ import {
   isSafePortraitImageDataUrl,
   validateStrongPassword,
 } from '@/src/utils/security';
+import { resolveClientIpAddress, sanitizeIpAddress } from '@/src/utils/clientIp';
 
 const app = initializeApp(firebaseConfig);
 function createFirestoreClient() {
@@ -164,6 +165,7 @@ export interface UserProfileRecord {
   displayName: string;
   email: string;
   photoURL?: string;
+  lastLoginIp?: string;
   createdAt?: Timestamp | null;
   lastLoginAt?: Timestamp | null;
 }
@@ -288,11 +290,14 @@ export type PtspTicketStatus =
   | 'Menunggu Berkas'
   | 'Selesai';
 
+export type TicketEmailDeliveryStatus = 'sent' | 'pending_smtp' | 'failed';
+
 export interface CloudPtspTicketRecord {
   id: string;
   ticketNo: string;
   userId: string;
   userEmail: string;
+  recipientEmail?: string;
   accountTier: AccountTier;
   unitId: string;
   unitTitle: string;
@@ -321,6 +326,9 @@ export interface CloudPtspTicketRecord {
   tteSignerTitle?: string;
   tteSignerNip?: string;
   tteSignedAtLabel?: string;
+  emailNotifiedTo?: string;
+  emailDeliveryStatus?: TicketEmailDeliveryStatus;
+  emailNotifiedAtLabel?: string;
   submittedAtLabel: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
@@ -404,10 +412,10 @@ export function mapFirebaseAuthError(
       typeof window !== 'undefined' && window.location.hostname
         ? window.location.hostname
         : 'domain aplikasi ini';
-    return `Login Google belum aktif karena domain "${host}" belum ditambahkan ke Authorized Domains pada Firebase Authentication project ini. Pengelola website dapat menambahkannya pada panduan di bawah, atau sementara masuk menggunakan Email & Kata Sandi.`;
+    return `Login Google belum aktif karena domain "${host}" belum ditambahkan ke Authorized Domains pada Firebase Authentication project ini. Pengelola website dapat menambahkannya pada panduan di bawah.`;
   }
   if (code === 'auth/popup-blocked' || msg.includes('popup-blocked')) {
-    return 'Jendela pop-up login Google diblokir browser. Harap izinkan pop-up untuk situs ini atau gunakan Email & Kata Sandi di bawah.';
+    return 'Jendela pop-up login Google diblokir browser. Harap izinkan pop-up untuk situs ini lalu coba masuk dengan Google kembali.';
   }
   if (code === 'auth/operation-not-allowed' || msg.includes('operation-not-allowed')) {
     return 'Metode login Email/Password belum diaktifkan di Firebase Console (Authentication > Sign-in method). Silakan aktifkan terlebih dahulu.';
@@ -837,6 +845,7 @@ export async function upsertGoogleUserProfile(
 
     try {
       await user.getIdToken();
+      const detectedIp = await resolveClientIpAddress();
       let snap;
       try {
         snap = await getDocFromServer(userRef);
@@ -855,6 +864,9 @@ export async function upsertGoogleUserProfile(
         if (photoURL) {
           payload.photoURL = photoURL;
         }
+        if (detectedIp) {
+          payload.lastLoginIp = detectedIp;
+        }
         await setDoc(userRef, payload);
       } else {
         const updatePayload: Record<string, unknown> = {
@@ -863,6 +875,9 @@ export async function upsertGoogleUserProfile(
         };
         if (photoURL) {
           updatePayload.photoURL = photoURL;
+        }
+        if (detectedIp) {
+          updatePayload.lastLoginIp = detectedIp;
         }
         await updateDoc(userRef, updatePayload);
       }
@@ -956,7 +971,7 @@ export function subscribeAllGoogleUsers(
   onError: (err: unknown) => void
 ): () => void {
   const path = 'users';
-  const q = query(collection(db, path), limit(100));
+  const q = query(collection(db, path), limit(250));
 
   return onSnapshot(
     q,
@@ -968,6 +983,7 @@ export function subscribeAllGoogleUsers(
           displayName: String(data.displayName ?? ''),
           email: String(data.email ?? ''),
           photoURL: data.photoURL ? String(data.photoURL) : undefined,
+          lastLoginIp: data.lastLoginIp ? String(data.lastLoginIp) : undefined,
           createdAt: (data.createdAt as Timestamp | null) ?? null,
           lastLoginAt: (data.lastLoginAt as Timestamp | null) ?? null,
         };
@@ -1468,6 +1484,7 @@ export async function createCloudPtspTicket(params: {
   serviceTitle: string;
   applicantName: string;
   phone: string;
+  recipientEmail?: string;
   institution?: string;
   nip?: string;
   notes?: string;
@@ -1483,6 +1500,7 @@ export async function createCloudPtspTicket(params: {
     serviceTitle,
     applicantName,
     phone,
+    recipientEmail,
     institution,
     nip,
     notes,
@@ -1544,9 +1562,13 @@ export async function createCloudPtspTicket(params: {
     payload.verifiedDocsCount = 0;
   }
 
+  const cleanRecipientEmail = clampStr(recipientEmail, 160).toLowerCase();
   const cleanInst = clampStr(institution, 160);
   const cleanNip = clampStr(nip, 30);
   const cleanNotes = clampStr(notes, 1000);
+  if (cleanRecipientEmail && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanRecipientEmail)) {
+    payload.recipientEmail = cleanRecipientEmail;
+  }
   if (cleanInst) payload.institution = cleanInst;
   if (cleanNip) payload.nip = cleanNip;
   if (cleanNotes) payload.notes = cleanNotes;
@@ -1724,6 +1746,7 @@ export function subscribePtspTickets(
           ticketNo: String(data.ticketNo ?? d.id),
           userId: String(data.userId ?? ''),
           userEmail: String(data.userEmail ?? ''),
+          recipientEmail: data.recipientEmail ? String(data.recipientEmail) : undefined,
           accountTier,
           unitId: String(data.unitId ?? ''),
           unitTitle: String(data.unitTitle ?? ''),
@@ -1759,6 +1782,16 @@ export function subscribePtspTickets(
           tteSignerTitle: data.tteSignerTitle ? String(data.tteSignerTitle) : undefined,
           tteSignerNip: data.tteSignerNip ? String(data.tteSignerNip) : undefined,
           tteSignedAtLabel: data.tteSignedAtLabel ? String(data.tteSignedAtLabel) : undefined,
+          emailNotifiedTo: data.emailNotifiedTo ? String(data.emailNotifiedTo) : undefined,
+          emailDeliveryStatus:
+            data.emailDeliveryStatus === 'sent' ||
+            data.emailDeliveryStatus === 'pending_smtp' ||
+            data.emailDeliveryStatus === 'failed'
+              ? data.emailDeliveryStatus
+              : undefined,
+          emailNotifiedAtLabel: data.emailNotifiedAtLabel
+            ? String(data.emailNotifiedAtLabel)
+            : undefined,
           submittedAtLabel: String(data.submittedAtLabel ?? ''),
           createdAt: (data.createdAt as Timestamp | null) ?? null,
           updatedAt: (data.updatedAt as Timestamp | null) ?? null,
@@ -2009,7 +2042,7 @@ export async function resubmitRejectedPtspTicket(params: {
 
   const cleanPhone = clampStr(phone, 30);
   if (cleanPhone.length < 6) {
-    throw new Error('Nomor HP/WhatsApp aktif minimal 6 karakter.');
+    throw new Error('Nomor HP aktif minimal 6 karakter.');
   }
 
   const validAttachments = attachments
@@ -2167,6 +2200,31 @@ export async function pimpinanEndorseTteTicket(params: {
       await auth.currentUser.getIdToken();
     }
     await updateDoc(doc(db, 'ptspTickets', ticketId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function recordTicketEmailDeliveryStatus(params: {
+  ticketId: string;
+  emailNotifiedTo: string;
+  emailDeliveryStatus: TicketEmailDeliveryStatus;
+  emailNotifiedAtLabel: string;
+}): Promise<void> {
+  const { ticketId, emailNotifiedTo, emailDeliveryStatus, emailNotifiedAtLabel } = params;
+  const cleanEmail = clampStr(emailNotifiedTo, 160).toLowerCase();
+  if (!cleanEmail) return;
+  const path = `ptspTickets/${ticketId}`;
+  try {
+    if (auth.currentUser) {
+      await auth.currentUser.getIdToken();
+    }
+    await updateDoc(doc(db, 'ptspTickets', ticketId), {
+      emailNotifiedTo: cleanEmail,
+      emailDeliveryStatus,
+      emailNotifiedAtLabel: clampStr(emailNotifiedAtLabel, 60, formatTodayLabel()),
+      updatedAt: serverTimestamp(),
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -3186,6 +3244,7 @@ export function subscribeMyUserProfile(
         displayName: String(data.displayName ?? ''),
         email: String(data.email ?? ''),
         photoURL: data.photoURL ? String(data.photoURL) : undefined,
+        lastLoginIp: data.lastLoginIp ? String(data.lastLoginIp) : undefined,
         createdAt: (data.createdAt as Timestamp | null) ?? null,
         lastLoginAt: (data.lastLoginAt as Timestamp | null) ?? null,
       });
@@ -3637,6 +3696,7 @@ export interface GuestbookEntryRecord {
   purpose: string;
   visitedDateKey: string;
   visitedAtLabel: string;
+  ipAddress?: string;
   createdAt?: Timestamp | null;
 }
 
@@ -3669,6 +3729,7 @@ export async function recordGuestbookEntry(params: {
   originOrUnit: string;
   phone?: string;
   purpose: string;
+  ipAddress?: string;
   deterministicDaily?: boolean;
 }): Promise<GuestbookEntryRecord> {
   const {
@@ -3680,6 +3741,7 @@ export async function recordGuestbookEntry(params: {
     originOrUnit,
     phone,
     purpose,
+    ipAddress,
     deterministicDaily = false,
   } = params;
 
@@ -3697,6 +3759,7 @@ export async function recordGuestbookEntry(params: {
   const cleanOrigin = clampStr(originOrUnit, 160, 'Masyarakat Umum');
   const cleanPhone = clampStr(phone, 30);
   const cleanPurpose = clampStr(purpose, 220, 'Akses Layanan Portal PTSP');
+  const resolvedIp = sanitizeIpAddress(ipAddress) || (await resolveClientIpAddress());
 
   const payload: Record<string, unknown> = {
     id,
@@ -3713,13 +3776,30 @@ export async function recordGuestbookEntry(params: {
   if (cleanEmail) payload.email = cleanEmail;
   if (cleanNip) payload.nip = cleanNip;
   if (cleanPhone) payload.phone = cleanPhone;
+  if (resolvedIp) payload.ipAddress = resolvedIp;
 
   const path = `guestbookEntries/${id}`;
+  const docRef = doc(db, 'guestbookEntries', id);
   try {
-    if (auth.currentUser && visitorType !== 'public_tamu') {
+    if (auth.currentUser) {
       await auth.currentUser.getIdToken();
     }
-    await setDoc(doc(db, 'guestbookEntries', id), payload);
+    if (deterministicDaily) {
+      const existingSnap = await getDoc(docRef);
+      if (existingSnap.exists()) {
+        const existingIp = sanitizeIpAddress(existingSnap.data()?.ipAddress);
+        if (resolvedIp && existingIp !== resolvedIp) {
+          await updateDoc(docRef, {
+            ipAddress: resolvedIp,
+            visitedAtLabel,
+          });
+        }
+      } else {
+        await setDoc(docRef, payload);
+      }
+    } else {
+      await setDoc(docRef, payload);
+    }
   } catch (error) {
     // Non-admin repeat check-in for same daily deterministic doc ID is expected to skip quietly
     if (!deterministicDaily) {
@@ -3739,6 +3819,7 @@ export async function recordGuestbookEntry(params: {
     purpose: cleanPurpose,
     visitedDateKey,
     visitedAtLabel,
+    ipAddress: resolvedIp || undefined,
     createdAt: null,
   };
 }
@@ -3765,7 +3846,7 @@ export function subscribeGuestbookEntries(
     (snapshot) => {
       const rows: GuestbookEntryRecord[] = snapshot.docs.map((d) => {
         const data = d.data();
-        const vtRaw = String(data.visitorType ?? 'public_tamu');
+        const vtRaw = String(data.visitorType ?? 'public_google');
         const visitorType: GuestbookVisitorType =
           vtRaw === 'public_google' || vtRaw === 'pegawai' ? vtRaw : 'public_tamu';
         return {
@@ -3780,6 +3861,7 @@ export function subscribeGuestbookEntries(
           purpose: String(data.purpose ?? ''),
           visitedDateKey: String(data.visitedDateKey ?? ''),
           visitedAtLabel: String(data.visitedAtLabel ?? ''),
+          ipAddress: data.ipAddress ? String(data.ipAddress) : undefined,
           createdAt: (data.createdAt as Timestamp | null) ?? null,
         };
       });

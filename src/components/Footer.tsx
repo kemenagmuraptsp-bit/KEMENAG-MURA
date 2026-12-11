@@ -1,4 +1,4 @@
-import { Mail, Phone, MapPin, Clock, MessageSquare } from 'lucide-react';
+import { Mail, Phone, MapPin, Clock } from 'lucide-react';
 import { OFFICE_INFO } from '@/src/data/kemenagData';
 import { PageView } from '@/src/types';
 import { KemenagEmblem } from '@/src/components/KemenagEmblem';
@@ -158,10 +158,6 @@ export function Footer({ onNavigate }: FooterProps) {
               <div className="flex items-center gap-2.5">
                 <Phone className="w-4 h-4 text-emerald-400 shrink-0" />
                 <span className="font-mono-tabular">{OFFICE_INFO.phone}</span>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <MessageSquare className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span className="font-mono-tabular">WhatsApp PTSP: {OFFICE_INFO.whatsapp}</span>
               </div>
               <div className="flex items-start gap-2.5">
                 <Clock className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />

@@ -30,6 +30,11 @@
           "description": "URL foto profil Google pengguna.",
           "maxLength": 500
         },
+        "lastLoginIp": {
+          "type": "string",
+          "description": "Alamat IP terakhir yang digunakan pengguna saat masuk ke portal.",
+          "maxLength": 64
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -423,6 +428,12 @@
           "minLength": 3,
           "maxLength": 160
         },
+        "recipientEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160,
+          "description": "Alamat email aktif penerima layanan atau pegawai untuk pengiriman notifikasi hasil layanan selesai."
+        },
         "accountTier": {
           "type": "string",
           "enum": ["masyarakat", "pegawai", "admin"]
@@ -563,6 +574,22 @@
           "type": "string",
           "maxLength": 50,
           "description": "Tanggal pengesahan TTE Pimpinan."
+        },
+        "emailNotifiedTo": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160,
+          "description": "Alamat email tujuan notifikasi layanan selesai."
+        },
+        "emailDeliveryStatus": {
+          "type": "string",
+          "enum": ["sent", "pending_smtp", "failed"],
+          "description": "Status pengiriman email notifikasi layanan selesai."
+        },
+        "emailNotifiedAtLabel": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Waktu pencatatan pengiriman email notifikasi layanan selesai."
         },
         "submittedAtLabel": {
           "type": "string",
@@ -1085,6 +1112,11 @@
           "minLength": 4,
           "maxLength": 60
         },
+        "ipAddress": {
+          "type": "string",
+          "description": "Alamat IP pengunjung saat tercatat di buku tamu.",
+          "maxLength": 64
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -1315,6 +1347,86 @@
         "certificateSerial",
         "certificateValidUntil",
         "connectionStatus",
+        "lastTestedAtLabel",
+        "lastTestMessage",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "SmtpEmailSetting": {
+      "title": "SmtpEmailSetting",
+      "description": "Konfigurasi server email SMTP yang diatur Super Admin di dalam aplikasi dengan password terenkripsi AES-256-GCM di sisi server.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "host": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "port": {
+          "type": "number"
+        },
+        "secure": {
+          "type": "boolean"
+        },
+        "user": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "encryptedPass": {
+          "type": "string",
+          "maxLength": 600,
+          "description": "Ciphertext AES-256-GCM yang dibuat dan didekripsi hanya di sisi server."
+        },
+        "fromName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "fromEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "lastTestStatus": {
+          "type": "string",
+          "enum": ["untested", "ready", "error"]
+        },
+        "lastTestedAtLabel": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "lastTestMessage": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "enabled",
+        "host",
+        "port",
+        "secure",
+        "user",
+        "encryptedPass",
+        "fromName",
+        "fromEmail",
+        "lastTestStatus",
         "lastTestedAtLabel",
         "lastTestMessage",
         "updatedBy",
